@@ -11,13 +11,13 @@ export const WB_RUNTIME_PACKAGES = [
   { module: 'rapidocr_onnxruntime', spec: 'rapidocr_onnxruntime' },
 ];
 
-export const TEACHER_AVATAR_GROUPS = [['chinese','语文'],['math','数学'],['english','英语'],['physics','物理'],['chemistry','化学'],['biology','生物'],['geography','地理'],['music','音乐'],['art','美术'],['pe','体育'],['morality','道德与法治'],['history','历史'],['science','科学'],['it','信息科技'],['labor','劳动'],['practice','综合实践']];
+export const TEACHER_AVATAR_GROUPS = [['chinese','语文'],['math','数学'],['english','英语'],['physics','物理'],['chemistry','化学'],['biology','生物'],['geography','地理'],['music','音乐'],['art','美术'],['pe','体育'],['morality','道法'],['history','历史'],['science','科学'],['it','信息科技'],['labor','劳动'],['practice','综合实践']];
 
 export const SHEETS_JOB = { running: false, startedAt: 0, finishedAt: 0, examGuid: '', examName: '', classId: '', className: '', subject: '', total: 0, done: 0, files: [], failed: [], error: '' };
 
 export const WB_SUBJECT_ALIASES = { '道法': '道德与法治', '思想品德': '道德与法治', '思想政治': '政治', '思政': '政治', '外语': '英语', '英文': '英语', '生物与地理': '生物', '信息': '信息技术', '信息技术教育': '信息技术', '劳作': '劳动', '通用技术': '通用技术' };
 
-export const WB_COMMON_SUBJECTS = ['语文', '数学', '英语', '物理', '化学', '生物', '政治', '历史', '地理', '道德与法治', '科学', '信息技术', '体育', '音乐', '美术', '心理'];
+export const WB_COMMON_SUBJECTS = ['语文', '数学', '英语', '物理', '化学', '生物', '道法', '政治', '历史', '地理', '道德与法治', '科学', '信息科技', '信息技术', '体育', '音乐', '美术', '劳动', '综合实践', '心理'];
 
 export const PALETTE = ['#4C7DF0', '#12A594', '#E0733B', '#8B5CF6', '#D64557', '#2E9E5B', '#B58900', '#0E8FB8'];
 

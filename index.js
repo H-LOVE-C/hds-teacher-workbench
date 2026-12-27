@@ -359,8 +359,12 @@ async function wbPrepScheduleDeep(rootDir, ctx, bookId, grade, subject, chapterT
     wbPrepDeepPending.delete(itemId);
   } catch { wbPrepDeepPending.delete(itemId); }
 }
+let wbPrepTocsStamp = 0;
 function wbPrepReadTocs() {
-  if (!wbPrepTocsCache) { try { wbPrepTocsCache = JSON.parse(readFileSync(join(WB_PLUGIN_DIR, 'prep-toc.json'), 'utf8')); } catch { wbPrepTocsCache = { books: {} }; } }
+  try {
+    const fp = join(WB_PLUGIN_DIR, 'prep-toc.json'); const st = statSync(fp).mtimeMs;
+    if (!wbPrepTocsCache || st !== wbPrepTocsStamp) { wbPrepTocsCache = JSON.parse(readFileSync(fp, 'utf8')); wbPrepTocsStamp = st; }
+  } catch { if (!wbPrepTocsCache) wbPrepTocsCache = { books: {} }; }
   return wbPrepTocsCache;
 }
 async function wbPrepBuildDynamicCatalog(data) {
@@ -398,16 +402,20 @@ async function wbPrepBuildDynamicCatalog(data) {
   return { ok: true, found: true, profile: { name: p.name || '', grade, subject: subj, textbook: String(p.textbook || ''), effectiveEdition: edition, classes: p.classes || [] }, catalog: { schema: 2, subject: subj, grade, textbook: String(p.textbook || ''), edition, source: { name: '国家中小学智慧教育平台', site: 'https://basic.smartedu.cn/', note: '按个人资料自动匹配国家平台官方电子教材。' }, checkedAt: new Date().toISOString(), tocUnverified: volumes.every((v) => v.tocUnverified), tocStatus: volumes.every((v) => v.tocVerified) ? 'verified' : 'partial', volumes } };
 }
 
+let wbPrepBriefsStamp = 0;
 function wbPrepReadBriefs() {
-  if (!wbPrepBriefsCache) {
-    try { wbPrepBriefsCache = JSON.parse(readFileSync(join(WB_PLUGIN_DIR, 'prep-briefs.json'), 'utf8')); } catch { wbPrepBriefsCache = {}; }
-  }
+  try {
+    const fp = join(WB_PLUGIN_DIR, 'prep-briefs.json'); const st = statSync(fp).mtimeMs;
+    if (!wbPrepBriefsCache || st !== wbPrepBriefsStamp) { wbPrepBriefsCache = JSON.parse(readFileSync(fp, 'utf8')); wbPrepBriefsStamp = st; }
+  } catch { if (!wbPrepBriefsCache) wbPrepBriefsCache = {}; }
   return wbPrepBriefsCache;
 }
+let wbPrepCatalogStamp = 0;
 function wbPrepReadCatalog() {
-  if (!wbPrepCatalogCache) {
-    try { wbPrepCatalogCache = JSON.parse(readFileSync(join(WB_PLUGIN_DIR, 'prep-catalog.json'), 'utf8')); } catch { wbPrepCatalogCache = null; }
-  }
+  try {
+    const fp = join(WB_PLUGIN_DIR, 'prep-catalog.json'); const st = statSync(fp).mtimeMs;
+    if (!wbPrepCatalogCache || st !== wbPrepCatalogStamp) { wbPrepCatalogCache = JSON.parse(readFileSync(fp, 'utf8')); wbPrepCatalogStamp = st; }
+  } catch { if (!wbPrepCatalogCache) wbPrepCatalogCache = null; }
   return wbPrepCatalogCache;
 }
 function wbPrepCatalogPayload(data) {
@@ -907,7 +915,7 @@ async function ensureVariants(ctx, dir, examName, className, markFn) {
   }
 }
 
-/* ================= 非数学学科「同类型变式题组」：不依赖原卷裁图，直接调后台 LLM 生成；不新开会话 ================= */
+/* ================= 非数学学科「学科提分专项训练」：不依赖原卷裁图，直接调后台 LLM 生成；不新开会话 ================= */
 /* 学科错题库准入：只把“可独立成题、裁剪后题干完整”的题型放进错题库；
    阅读/完形/实验/计算/材料/写作等需要完整情境的板块不按单个选项入错题库，改到学科专项训练里整套练。数学不使用本表。 */
 const WB_SUBJECT_BANK_KEYS = {
@@ -918,14 +926,17 @@ const WB_SUBJECT_BANK_KEYS = {
   '道德与法治': ['choice'], '道法': ['choice'], '政治': ['choice'],
   '历史': ['choice'],
   '地理': ['choice'],
-  '生物': ['choice'],
+  '生物': ['choice'], '生物学': ['choice'],
+  '科学': ['choice'], '信息科技': ['choice'], '信息技术': ['choice'],
+  '体育': ['choice'], '体育与健康': ['choice'], '音乐': ['choice'], '美术': ['choice'],
+  '劳动': ['choice'], '综合实践': ['choice'], '综合实践活动': ['choice'], '心理': ['choice'], '心理健康': ['choice'],
 };
 function wbSubjectBankAllowedKeys(subject) {
   const k = String(subject || '').trim();
-  return WB_SUBJECT_BANK_KEYS[k] || WB_SUBJECT_BANK_KEYS[wbNormSubject(k)] || ['choice'];
+  return WB_SUBJECT_BANK_KEYS[k] || WB_SUBJECT_BANK_KEYS[wbNormSubject(k)] || WB_SUBJECT_BANK_KEYS[wbSubjectGuideKey(k)] || ['choice'];
 }
 const WB_SUBJECT_PRACTICE_GUIDE = {
-  '英语': '按英语技能配套完整训练：单项选择出5–6道语法/词汇单项题（A–D选项、每题一个考点）；完形填空给一篇完整新语篇+10个空+解析；阅读理解给一篇完整新语篇+3–4道选择题（细节/推理/主旨），严禁只出一个选项或孤立单题；任务型阅读给完整短文+3–4个任务；词汇运用出5个词形变换/拼写并用句子给语境；书面表达给新作文题+审题+提纲+范文。听力理解/听力填空给“教师朗读稿+题目+答案”，不得依赖音频。',
+  '英语': '按英语技能配套完整训练：单项选择出5–6道语法/词汇单项题（A–D选项、每题一个考点）；完形填空给一篇完整新语篇+10个空+解析；阅读理解给一篇完整新语篇+3–4道选择题（细节/推理/主旨），严禁只出一个选项或孤立单题；任务型阅读给完整短文+3–4个任务；词汇运用出5个词形变换/拼写并用句子给语境；书面表达给新作文题+审题+提纲+范文。不提供听力训练（不出朗读稿/听力题）。',
   '语文': '按语文题型配套训练：积累与运用给5道字词/病句/默写/文学常识；阅读与鉴赏给一篇完整的新课外文本（记叙/说明/议论任选）+3–4道概括、赏析、作用、主旨题；古诗文阅读给一篇完整文言文或古诗+3道实词、翻译、情感赏析；写作给新作文题+审题立意+提纲+范文片段。不得把阅读单题做变式。',
   '物理': '按物理能力配套：基础填空给5个概念/单位填空；单项选择给5道带情景的题；实验探究给完整目的/器材/步骤/数据表+3问（控制变量、结论、误差）；综合计算给完整力学或电学情境+2问，写已知/公式/代入/单位。不出脱离情景的孤立计算。',
   '化学': '按化学用语与实验配套：选择给5道；填空与简答给化学用语、方程式或一幅文字化数据表+3问；实验探究给完整实验目的、操作、现象/数据+3问（结论、评价、改进）；化学计算给完整方程式情境+2问。化学式、条件、单位必须规范自洽。',
@@ -933,7 +944,34 @@ const WB_SUBJECT_PRACTICE_GUIDE = {
   '历史': '按史料实证素养配套：单选给5道；识图与列举提供文字描述的地图/图片/年代信息+2问；材料解析给2则完整史料+3问（原因/影响/比较）；探究题给观点论述题，配史实提纲和论证示范。不得出现“见图”等缺图题。',
   '地理': '按地理综合思维配套：选择给5道；综合题用“文字+数据表+区域简图描述”给完整区域情境+3问，覆盖位置、自然/人文要素、人地关系；不得出现无法作答的“见图”。',
   '生物': '按生命观念与探究能力配套：选择给5道；非选择给完整实验或生理过程资料/数据+3问，必须含变量、对照、结论与规范术语；不得把单个实验小问当变式。',
+  '科学': '按科学探究配套：选择给5道；实验探究给完整观察记录、变量、对照与数据表+3问（证据、结论、误差）；不得依赖真实器材或看图。',
+  '音乐': '按音乐素养配套：选择给5道；听辨/欣赏给文字或简谱/歌词情境+2–3问（节拍、旋律、情绪、曲式），不得要求真实音频；艺术实践给完整任务与评价标准。',
+  '美术': '按美术素养配套：选择给5道；欣赏与创作给完整图文描述（构图、色彩、材质）+2–3问，或给创作任务+评价标准；不得要求看原图。',
+  '体育': '按体育与健康素养配套：选择给5道；体育知识/运动技能情境给完整动作或比赛情境+2–3问，不要求观看视频。',
+  '劳动': '按劳动素养配套：选择给5道；劳动项目给完整任务、工具、材料和安全情境+3问（步骤、安全、改进）。',
+  '综合实践': '按综合实践素养配套：选择给5道；项目式任务给真实问题、调查资料、数据表+3问（问题→方案→评价）。',
+  '信息科技': '按信息科技素养配套：选择给5道；算法/程序/数据情境给完整文字或代码片段+2–3问（读程序、补全、解释），不编造运行结果。',
 };
+function wbSubjectGuideKey(s0) {
+  const t = String(s0 || '').trim();
+  if (/道法|道德与法治|政治|思想品德|思想.*政治/.test(t)) return '道法';
+  if (/生物/.test(t)) return '生物';
+  if (/体育/.test(t)) return '体育';
+  if (/信息|计算机/.test(t)) return '信息科技';
+  if (/综合实践/.test(t)) return '综合实践';
+  if (/劳动/.test(t)) return '劳动';
+  if (/科学/.test(t)) return '科学';
+  if (/音乐/.test(t)) return '音乐';
+  if (/美术/.test(t)) return '美术';
+  if (/语文/.test(t)) return '语文';
+  if (/英语|外语/.test(t)) return '英语';
+  if (/物理/.test(t)) return '物理';
+  if (/化学/.test(t)) return '化学';
+  if (/历史/.test(t)) return '历史';
+  if (/地理/.test(t)) return '地理';
+  return t;
+}
+function wbSubjectPracticeGuide(s0) { return WB_SUBJECT_PRACTICE_GUIDE[wbSubjectGuideKey(s0)] || WB_SUBJECT_PRACTICE_GUIDE[String(s0 || '').trim()] || ''; }
 
 const SUBJ_VAR_JOBS = new Map();
 const SUBJ_VAR_LAST_ERR = new Map();
@@ -946,7 +984,8 @@ function subjectVariantUnits(dir) {
     const secs = Array.isArray(ex.sections) ? ex.sections.slice() : [];
     let units = secs.filter((s) => (Number(s.lost) || 0) > 0).sort((a, b) => (Number(b.lost) || 0) - (Number(a.lost) || 0));
     if (!units.length) units = secs.slice().sort((a, b) => (a.rate == null ? 100 : a.rate) - (b.rate == null ? 100 : b.rate)).slice(0, 2);
-    units = units.slice(0, 8).map((s) => ({ key: String(s.key || ''), label: String(s.label || s.key || ''), range: String(s.range || ''), full: Number(s.full) || 0, rate: s.rate, lost: Number(s.lost) || 0, points: Array.isArray(s.points) ? s.points : [], weak_items: Array.isArray(s.weak_items) ? s.weak_items : [], train: String(s.train || '') })).filter((u) => u.key);
+    const isEnglishForUnits = /英语|English/i.test(String(ex.subject || ex.subject_key || ''));
+    units = units.slice(0, 12).map((s) => ({ key: String(s.key || ''), label: String(s.label || s.key || ''), range: String(s.range || ''), full: Number(s.full) || 0, rate: s.rate, lost: Number(s.lost) || 0, points: Array.isArray(s.points) ? s.points : [], weak_items: Array.isArray(s.weak_items) ? s.weak_items : [], train: String(s.train || '') })).filter((u) => u.key && !(isEnglishForUnits && (u.key === 'listening' || u.key === 'listen_fill'))).slice(0, 8);
     return { units, ex };
   } catch { return { units: [], ex: {} }; }
 }
@@ -986,14 +1025,14 @@ function wbSubjectVariantPrompt(dir, examName, className, units, ex) {
   const subj = String((ex && ex.subject) || wbSubjectLabelOfDir(dir) || '学科');
   let ptext = ''; try { ptext = readFileSync(join(dir, 'paper_text.txt'), 'utf8'); } catch { ptext = ''; }
   const lines = [
-    '你是严谨的初中' + subj + '学科专家。请根据本班失分最重的板块，各出 1 组“学科提分专项训练”：围绕同一失分考点，以该学科真正能提分的方式安排练习，不是把数学的同类型变式机械套过来，也不是照抄原题。只输出一个合法 JSON 对象：不要 Markdown 代码围栏，不要解释，不要聊天。',
+    '你是严谨的初中' + subj + '学科专家。请根据本班失分最重的板块，各出 1 组“学科提分专项训练”：围绕同一失分考点，以该学科真正能提分的方式安排练习，不是把数学的机械变式套过来，也不是照抄原题。只输出一个合法 JSON 对象：不要 Markdown 代码围栏，不要解释，不要聊天。',
     '【学科】' + subj + '　【考试】' + (examName || '本次考试'),
     ptext ? ('【原卷文字（仅用于判断原题题型/设问方式/难度；若内容与本学科不符或不可用，以板块考点为准）】\n' + ptext.replace(/\s+/g, ' ').slice(0, 4200)) : '【无原卷文字】请按板块考点与初中常见中考题型命题，题目必须自洽，不能依赖原图、原听力音频或原阅读材料。',
     ...units.map((u) => '【板块 ' + u.key + '｜' + u.label + '】原卷题号 ' + (u.range || '—') + '｜满分 ' + u.full + ' 分｜得分率 ' + (u.rate == null ? '—' : u.rate + '%') + '｜合计失分 ' + u.lost + ' 分｜同类型考点：' + ((u.points || []).join('；') || '按原卷同类型') + (u.weak_items.length ? '｜重点失分题：' + u.weak_items.slice(0, 4).map((x) => '第' + x.no + '题（' + x.rate + '%）').join('、') : '')),
     '【输出 JSON 格式】{"exam":"' + String(examName || '').replace(/"/g, '\\"') + '","subject":"' + subj + '","items":{"板块key":[{"type":"题组","full":' + (units[0] ? units[0].full : 20) + ',"level":"B","topic":"板块/考点","stem":"完整材料+2–3道小题…","options":[],"answer":"完整参考答案（不能写略）","analysis":"逐题解析与思路"}]}}',
     '【硬性要求】',
     '1. items 的键只放上面列出的板块 key（如 ' + units.map((u) => u.key).join('、') + '）；每个板块至少 1 个对象，不能漏板块。',
-    '2. 每个板块只出 1 组，但必须是完整可用的提分训练。按学科学法：' + (WB_SUBJECT_PRACTICE_GUIDE[subj] || WB_SUBJECT_PRACTICE_GUIDE[wbNormSubject(subj)] || '围绕失分考点出完整材料/情境+2–3道小题；选择题给5道并写选项；主观题写评分要点；不能出缺条件题、看图题或单选项。') + ' 所有题必须自洽，不写“如图”“见原卷”。',
+    '2. 每个板块只出 1 组，但必须是完整可用的提分训练。按学科学法：' + (wbSubjectPracticeGuide(subj) || '围绕失分考点出完整材料/情境+2–3道小题；选择题给5道并写选项；主观题写评分要点；不能出缺条件题、看图题或单选项。') + ' 所有题必须自洽，不写“如图”“见原卷”。',
     '3. 围绕同一失分考点和相近难度；练习形式由学科决定（英语重完整语篇与专项语法，语文重文本阅读与写作，物理化学重实验与规范计算，道法历史重材料论证，地理生物重图表与探究），不能只换材料照搬原题；答案必须明确、可核对。',
     '4. 每个对象必须有 type/full/level/topic/stem/options/answer/analysis；answer 不能写“略/见解析/无”；analysis 要有实质解析（选择题/填空题写依据，主观题写评分要点）。',
     '5. 不使用超出初中课标的知识；不编造教材没有的史实、实验现象或数据。现在直接输出 JSON。'
@@ -1029,6 +1068,36 @@ function mergeSubjectVariantParts(dir, examName) {
   if (n > 0) { try { writeFileSync(join(dir, 'subject_variants.json'), JSON.stringify({ exam: String(examName || ''), items }, null, 1), 'utf8'); } catch { /* 忽略 */ } }
   return n;
 }
+/* 无可用后台模型/模型返回不合格时的学科专家任务单兜底：不冒充题目，直接把该学科该板块的复习—订正—迁移路径写完整，仍能生成补弱练习文档，避免新用户只有空白。 */
+function wbFallbackSubjectVariant(u, subj) {
+  const label = String(u.label || '本板块');
+  const pts = (Array.isArray(u.points) ? u.points : []).slice(0, 4).join('；') || '本板块核心考点';
+  const weak = (Array.isArray(u.weak_items) ? u.weak_items : []).slice(0, 6).map((x) => '第' + String(x.no) + '题').join('、');
+  const guide = String(wbSubjectPracticeGuide(subj) || '完成该板块的完整材料/情境训练，写出依据和订正。');
+  const train = String(u.train || '').replace(/\s+/g, ' ').slice(0, 220);
+  const stem = ['【' + subj + '·' + label + '·学科专家补弱任务单】',
+    '本次该板块合计失分 ' + String(u.lost == null ? '—' : u.lost) + ' 分，得分率 ' + String(u.rate == null ? '—' : u.rate) + '%。',
+    '一、回扣考点：' + pts + '。',
+    (weak ? '二、原题订正：' + weak + '，每题写出审题关键词、判断依据和错因。' : '二、对照原卷找出本板块失分题的共性错因。'),
+    '三、学科方法：' + (train || '按老师讲评的步骤重做例题；先独立完成，再对照评分标准订正。'),
+    '四、迁移训练：' + guide,
+    '完成后用红笔标出仍不会的一步，下次面批。'].join('\n');
+  const answer = ['完成标准：1. 能在任务单上写出「' + label + '」的考点关键词与本题依据；', '2. 原题订正写出错因，不只抄答案；', '3. 迁移训练按学科规范完整作答后，能对照教材/评分标准自查。'].join('\n');
+  const analysis = '评分要点：' + guide + ' 重点检查概念/术语是否准确、材料依据是否对应、步骤或观点是否完整；错一处则回到教材重做同类例题。';
+  return { type: '学科专家提分任务单', full: Number(u.full) || 0, level: 'B', topic: label, for_block: String(u.key || ''), stem, options: [], answer, analysis };
+}
+function wbFillFallbackSubjectVariants(dir, examName, units, ex) {
+  try {
+    if (!Array.isArray(units) || !units.length) return 0;
+    const subj = String((ex && ex.subject) || wbSubjectLabelOfDir(dir) || '学科');
+    let items = {}; try { const prev = JSON.parse(readFileSync(join(dir, 'subject_variants.json'), 'utf8')); if (prev && prev.items) items = Object.assign({}, prev.items); } catch { /* 首次生成 */ }
+    let added = 0;
+    for (const u of units) { if (!u || !u.key) continue; items[u.key] = [wbFallbackSubjectVariant(u, subj)]; added += 1; }
+    if (!added) return 0;
+    writeFileSync(join(dir, 'subject_variants.json'), JSON.stringify({ exam: examName || '', subject: subj, fallback: true, items }, null, 1), 'utf8');
+    return added;
+  } catch { return 0; }
+}
 async function launchSubjectVariants(ctx, dir, examName, className, markFn) {
   try {
     const m0 = missingSubjectVariantUnits(dir);
@@ -1036,7 +1105,11 @@ async function launchSubjectVariants(ctx, dir, examName, className, markFn) {
     if (!m0.miss.length) return { ok: true, started: false, miss: [] };
     if (SUBJ_VAR_JOBS.has(dir)) return { ok: true, started: true, already: true, miss: m0.miss };
     const route = wbVariantDirectRoute(ctx);
-    if (!route) return { ok: false, skipped: true, reason: '后台模型服务不可用，已跳过同类型变式（不新开会话，不影响成绩诊断报告）' };
+    if (!route) {
+      const nFb = wbFillFallbackSubjectVariants(dir, examName, m0.units, m0.ex);
+      if (nFb) return { ok: true, started: false, fallback: true, miss: [] };
+      return { ok: false, skipped: true, reason: '后台模型服务不可用，且未能生成学科专家补弱任务单（不新开会话，不影响成绩诊断报告）' };
+    }
     const units = m0.miss.slice();
     const job = { createdAt: Date.now(), directPending: 0, parts: [] };
     SUBJ_VAR_JOBS.set(dir, job);
@@ -1053,7 +1126,7 @@ async function launchSubjectVariants(ctx, dir, examName, className, markFn) {
         else { try { appendFileSync(join(dir, 'subject_variants-errors.log'), new Date().toISOString() + ' 组' + (gi + 1) + ' [' + groups[gi].map((u) => u.key).join(',') + '] ' + part.reason + (r && r.text ? '\n返回片段: ' + r.text : '') + '\n', 'utf8'); } catch { /* 忽略 */ } }
       }).catch((e) => { part.done = true; part.ok = false; part.reason = String((e && e.message) || e).slice(0, 140); }).finally(() => { job.directPending -= 1; try { mergeSubjectVariantParts(dir, examName); } catch { /* 忽略 */ } });
     }
-    if (markFn) markFn('variants', '生成同类型变式', 'doing', '已启动后台 AI 生成 ' + groups.length + ' 组共 ' + units.length + ' 个板块的同类型变式（不新开会话、不询问审批；后台运行）…');
+    if (markFn) markFn('variants', '生成学科提分专项训练', 'doing', '已启动后台 AI 生成 ' + groups.length + ' 组共 ' + units.length + ' 个板块的学科提分专项训练（不新开会话、不询问审批；后台运行）…');
     return { ok: true, started: true, miss: m0.miss };
   } catch (e) { const reason = String((e && e.message) || e).slice(0, 160); SUBJ_VAR_LAST_ERR.set(dir, reason); return { ok: false, reason }; }
 }
@@ -1064,9 +1137,11 @@ async function ensureSubjectVariants(ctx, dir, examName, className, markFn) {
     if (!m0.miss.length) return { ok: true, miss: [] };
     if (!SUBJ_VAR_JOBS.has(dir)) {
       const lp = await launchSubjectVariants(ctx, dir, examName, className, markFn);
-      if (!lp.ok) return { ok: false, skipped: !!lp.skipped, miss: m0.miss, reason: lp.reason || '后台模型服务不可用，已跳过同类型变式' };
+      if (!lp.ok) return { ok: false, skipped: !!lp.skipped, miss: m0.miss, reason: lp.reason || '后台模型服务不可用，已跳过学科提分专项训练' };
+      if (!lp.started) { const mEnd = missingSubjectVariantUnits(dir); if (!mEnd.miss.length) return { ok: true, miss: [], fallback: true }; }
     }
     const job = SUBJ_VAR_JOBS.get(dir);
+    if (!job) return { ok: true, miss: [] };
     const deadline = job.createdAt + 8 * 60 * 1000; let lastMark = 0;
     while (Date.now() < deadline) {
       await new Promise((r2) => setTimeout(r2, 3000));
@@ -1075,13 +1150,16 @@ async function ensureSubjectVariants(ctx, dir, examName, className, markFn) {
       if (!m1.miss.length) { SUBJ_VAR_JOBS.delete(dir); SUBJ_VAR_LAST_ERR.delete(dir); return { ok: true, miss: [] }; }
       if (job.directPending === 0) break;
       const nowT = Date.now();
-      if (markFn && nowT - lastMark > 10000) { lastMark = nowT; markFn('variants', '生成同类型变式', 'doing', '后台 AI 生成同类型变式中，已等 ' + Math.round((nowT - job.createdAt) / 1000) + ' 秒（还缺 ' + m1.miss.map((u) => u.label).join('、') + '；不会新开会话）'); }
+      if (markFn && nowT - lastMark > 10000) { lastMark = nowT; markFn('variants', '生成学科提分专项训练', 'doing', '后台 AI 生成学科提分专项训练中，已等 ' + Math.round((nowT - job.createdAt) / 1000) + ' 秒（还缺 ' + m1.miss.map((u) => u.label).join('、') + '；不会新开会话）'); }
     }
     mergeSubjectVariantParts(dir, examName);
     const m2 = missingSubjectVariantUnits(dir);
     SUBJ_VAR_JOBS.delete(dir);
     if (!m2.miss.length) { SUBJ_VAR_LAST_ERR.delete(dir); return { ok: true, miss: [] }; }
-    const reason = '后台模型生成的同类型变式不齐，仍缺：' + m2.miss.map((u) => u.label).join('、') + '（未新开会话；已生成的变式保留）';
+    /* 模型产出不齐也不能让用户空手：用本学科专家任务单补上缺的板块。 */
+    const nFb = wbFillFallbackSubjectVariants(dir, examName, m2.miss, m2.ex || m0.ex);
+    if (nFb) { SUBJ_VAR_LAST_ERR.delete(dir); return { ok: true, miss: [], fallback: true }; }
+    const reason = '后台模型生成的学科提分专项训练不齐，仍缺：' + m2.miss.map((u) => u.label).join('、') + '（未新开会话；已生成的变式保留）';
     SUBJ_VAR_LAST_ERR.set(dir, reason); return { ok: false, miss: m2.miss, reason };
   } catch (e) { const reason = String((e && e.message) || e).slice(0, 160); SUBJ_VAR_JOBS.delete(dir); SUBJ_VAR_LAST_ERR.set(dir, reason); return { ok: false, reason }; }
 }
@@ -5379,7 +5457,7 @@ open(sys.argv[2], 'w', encoding='utf-8').write(json.dumps(out, ensure_ascii=Fals
         const subjectRec = wbNormSubject(metaRec.subject || rec.subject || '', '') || '数学';
         const docxRec = String(metaRec.docx || rec.reportDocx || filesRec.find((n) => /诊断报告\.docx$/.test(n)) || '');
         const xlsxRec = String(metaRec.xlsx || rec.reportXlsx || filesRec.find((n) => /诊断数据\.xlsx$/.test(n)) || '');
-        const variantDocRec = String(metaRec.variantDoc || rec.variantDoc || (existsSync(join(rec.dir, 'practice', '同类型变式题组-教师版.docx')) ? 'practice\\同类型变式题组-教师版.docx' : ''));
+        const variantDocRec = String(metaRec.variantDoc || rec.variantDoc || (existsSync(join(rec.dir, 'practice', '学科提分专项训练-教师版.docx')) ? 'practice\\学科提分专项训练-教师版.docx' : ''));
         json(res, 200, { ok: true, found: true, running: false, analysis: { id: rec.id, classId: rec.classId, className: rec.className, examName: rec.examName, date: rec.createdAt, status: rec.status || 'done', dir: rec.dir, steps: rec.steps || [], answerCount, subject: subjectRec, docxName: docxRec, xlsxName: xlsxRec, variantDoc: variantDocRec } });
       } catch (e) { json(res, 200, { ok: false, reason: String((e && e.message) || e).slice(0, 140) }); }
     });
@@ -7137,7 +7215,7 @@ open(sys.argv[2], 'w', encoding='utf-8').write(json.dumps(out, ensure_ascii=Fals
         } else {
           lines.push('这是一条提醒通道测试。当前没有开启课前提醒或教学备忘提醒。');
         }
-        const sayTest = (r.enabled && nextCourse) ? ('测试预览：' + wbVoiceCourse(nextCourse, lead) + (r.memoEnabled ? ' ' + wbVoiceMemo(data) : '')) : (r.memoEnabled ? ('测试预览：叮咚！' + wbVoiceMemo(data).replace(/^另外，/, '')) : '这是一条提醒测试，祝你工作顺利！');
+        const sayTest = (r.enabled && nextCourse) ? ('测试预览：' + wbVoiceCourse(nextCourse, lead) + (r.memoEnabled ? ' ' + wbVoiceMemo(data) : '')) : (r.memoEnabled ? ('测试预览：' + wbVoiceMemo(data).replace(/^另外，/, '')) : '这是一条提醒测试，祝你工作顺利！');
         const sent = await sendReminder(lines.join(String.fromCharCode(10)), '提醒测试', undefined, sayTest);
         json(res, 200, sent);
       } catch (e) { json(res, 200, { ok: false, err: String((e && e.message) || e).slice(0, 180) }); }
@@ -7145,12 +7223,12 @@ open(sys.argv[2], 'w', encoding='utf-8').write(json.dumps(out, ensure_ascii=Fals
 
     add('/my-workbench/api/reminder/alarm-test', ['POST'], async (req, res) => {
       try {
-        const sent = await sendReminder(['【系统闹钟测试】', '这是电脑提醒测试：系统提示音 + 桌面通知。'].join(String.fromCharCode(10)), '提醒测试', true, '叮咚！这是一条系统闹钟测试。以后上课前，我会用可爱童声提醒你哦。');
+        const sent = await sendReminder(['【系统闹钟测试】', '这是电脑提醒测试：系统提示音 + 桌面通知。'].join(String.fromCharCode(10)), '提醒测试', true, '这是一条系统闹钟测试。以后上课前，我会用小艺声音提醒你哦。');
         json(res, 200, sent);
       } catch (e) { json(res, 200, { ok: false, err: String((e && e.message) || e).slice(0, 180) }); }
     });
 
-    /* 错题重组：按本班/年级错题库生成一份重做卷（数学=原题裁图；非数学=同类型变式题组重测卷）。 */
+    /* 错题重组：按本班/年级错题库生成一份重做卷（数学=原题裁图；非数学=学科提分专项训练重测卷）。 */
     add('/my-workbench/api/analysis/retest', ['POST'], async (req, res) => {
       try {
         const b = await readJson(req);
@@ -7545,13 +7623,51 @@ open(sys.argv[2], 'w', encoding='utf-8').write(json.dumps(out, ensure_ascii=Fals
           if (!subjAlias.length) return { ok: true, score: 1 };
           const hasSubj = subjAlias.some((w) => text.toLowerCase().indexOf(w) >= 0); if (!hasSubj) return { ok: false, why: 'subject' };
           if (grade && badGrade(text)) return { ok: false, why: 'grade' };
-          if (grade && allowedGrade.length && !allowedGrade.some((w) => text.indexOf(w) >= 0)) return { ok: false, why: 'no-grade' };
+          if (grade && allowedGrade.length && !allowedGrade.some((w) => text.indexOf(w) >= 0) && !(lessonTokens.length && text.includes(lessonTokens[0]))) return { ok: false, why: 'no-grade' };
+          const STOP = new Set(['how','what','why','does','do','is','are','the','a','an','you','your','our','they','this','that','to','of','and','or','for','in','on','at','with','from','can','about','unit','section','project','time','make','learn','know','read','read?','more']);
+          const lessonCore = lessonTokens.map((t0) => t0.replace(/^Unit\s*\d+\s*/i, '').trim()).filter((t0) => t0.length >= 2 && !STOP.has(t0.toLowerCase()));
+          if (lessonCore.length && !lessonCore.some((lt) => text.toLowerCase().includes(lt.toLowerCase()))) return { ok: false, why: 'lesson' };
+          if (/(游戏|王者荣耀|搞笑|鬼畜|动漫|追番|娱乐|吃播|直播带货|广告|招聘|影视剪辑|电影解说|纯音乐|歌词MV|歌曲MV)/i.test(title)) return { ok: false, why: 'unrelated' };
+          const QUALITY_RE = /公开课|示范课|优质课|观摩课|精品课|赛课|教学比赛|课堂实录|一等奖|特等奖|名师课堂|同课异构|教学能手|获奖课/;
+          if (!QUALITY_RE.test(text)) return { ok: false, why: 'not-quality' };
           let score = 1; if (title.toLowerCase().indexOf(subjAlias[0]) >= 0) score += 2;
           if (allowedGrade.some((w) => title.indexOf(w) >= 0)) score += 2;
           for (const lt of lessonTokens) if (text.indexOf(lt) >= 0) score += 1;
           if (textbook && text.indexOf(textbook.replace(/版$/, '')) >= 0) score += 1;
           if (volume && text.indexOf(volume) >= 0) score += 1;
           return { ok: true, score };
+        };
+        const decodeEnt = (z) => String(z || '').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+        const fetchBingVideos = async (kw) => {
+          const ac = new AbortController(); const tm = setTimeout(() => ac.abort(), 12000);
+          try {
+            const rr = await fetch('https://cn.bing.com/videos/search?q=' + encodeURIComponent(kw), { headers: { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' }, signal: ac.signal });
+            if (!rr.ok) return []; const t = await rr.text(); const out = [];
+            const re = /<a[^>]*aria-label="([^"]+)"[^>]*class="[^"]*mc_vtvc_link[^"]*"[^>]*href="([^"]+)"/g; let m;
+            while ((m = re.exec(t)) && out.length < 20) {
+              const label = decodeEnt(m[1]); const url = decodeEnt(m[2]); if (!/^https?:/i.test(url)) continue;
+              let host = ''; try { host = new URL(url).hostname.replace(/^www\./, ''); } catch { host = ''; }
+              const title = (label.split(/来源[:：]/)[0] || '').trim() || label.slice(0, 100);
+              let bv = ''; const bm = url.match(/bilibili\.com\/video\/([A-Za-z0-9]+)/i); if (bm) bv = bm[1];
+              out.push({ bvid: bv || ('bing-' + out.length + '-' + Math.random().toString(36).slice(2, 8)), title, tag: host + ' ' + label.slice(0, 240), description: label, author: host, play: 0, pic: '', duration: '', url, source: host || '全网搜索', embed: bv ? ('https://player.bilibili.com/player.html?bvid=' + encodeURIComponent(bv) + '&page=1&isOutside=true&autoplay=1&high_quality=1&qn=80&as_wide=1&danmaku=0') : '' });
+            }
+            return out;
+          } catch { return []; } finally { clearTimeout(tm); }
+        };
+        const fetch360Videos = async (kw) => {
+          const ac = new AbortController(); const tm = setTimeout(() => ac.abort(), 12000);
+          try {
+            const rr = await fetch('https://www.so.com/s?q=' + encodeURIComponent(kw), { headers: { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' }, signal: ac.signal });
+            if (!rr.ok) return []; const t = await rr.text(); const out = []; const re = /<a[^>]*data-mdurl="([^"]+)"[^>]*>([\s\S]{0,400}?)<\/a>/g; let m;
+            const good = /(?:bilibili\.com\/video|v\.qq\.com|youku\.com|iqiyi\.com|douyin\.com\/video|ixigua\.com|haokan\.baidu\.com|youtube\.com\/watch)/i;
+            while ((m = re.exec(t)) && out.length < 20) {
+              const url = m[1].replace(/&amp;/g, '&'); const title = strip(m[2]); if (!title || !good.test(url)) continue;
+              let host = ''; try { host = new URL(url).hostname.replace(/^www\./, ''); } catch { host = ''; }
+              let bv = ''; const bm = url.match(/bilibili\.com\/video\/([A-Za-z0-9]+)/i); if (bm) bv = bm[1].replace(/^av/i, 'av');
+              out.push({ bvid: bv || ('so-' + out.length + '-' + Math.random().toString(36).slice(2, 8)), title, tag: host + ' ' + title, description: title, author: host, play: 0, pic: '', duration: '', url, source: host, embed: bv && bv.startsWith('BV') ? ('https://player.bilibili.com/player.html?bvid=' + encodeURIComponent(bv) + '&page=1&isOutside=true&autoplay=1&high_quality=1&qn=80&as_wide=1&danmaku=0') : '' });
+            }
+            return out;
+          } catch { return []; } finally { clearTimeout(tm); }
         };
         const fetchBili = async (kw) => {
           const ac = new AbortController(); const tm = setTimeout(() => ac.abort(), 12000);
@@ -7563,26 +7679,32 @@ open(sys.argv[2], 'w', encoding='utf-8').write(json.dumps(out, ensure_ascii=Fals
         const aliasGrade = gnum === '7' ? '初一' : (gnum === '8' ? '初二' : (gnum === '9' ? '初三' : grade));
         const queries = [];
         const addQ = (x) => { const z = String(x || '').trim(); if (z && queries.indexOf(z) < 0) queries.push(z); };
-        if (grade && subject) {
-          addQ([grade, subject, volume].filter(Boolean).join(''));
-          addQ(grade + subject + ' 教学视频');
-          addQ(aliasGrade + subject + ' 教学视频');
-          addQ((grade + subject + volume + ' ' + lesson).trim());
+        const qualityWords = '公开课 示范课 优质课';
+        const lessonFull = String(lesson || '').replace(/\s+/g, ' ').trim();
+        if (lessonFull) {
+          addQ((lessonFull + ' ' + subject + ' ' + qualityWords).trim());
+          if (grade) addQ((grade + subject + volume + ' ' + lessonFull + ' ' + qualityWords).trim());
+          if (aliasGrade && aliasGrade !== grade) addQ((aliasGrade + subject + ' ' + lessonFull + ' ' + qualityWords).trim());
         }
-        if (grade) addQ([grade, subject, volume].filter(Boolean).join(' ') + ' 教学视频');
+        if (!queries.length) addQ(q);
         addQ(q);
         let j = null; let lastErr = ''; const pool = [];
         for (const kw of queries.slice(0, 4)) {
           const r = await fetchBili(kw); if (!r) { lastErr = '网络无响应'; continue; }
           if (r.code !== 0) { lastErr = String(r.message || ('code ' + r.code)); continue; }
-          j = r; for (const x of (r.data && Array.isArray(r.data.result) ? r.data.result : [])) if (x && x.bvid) pool.push(x);
+          j = r; for (const x of (r.data && Array.isArray(r.data.result) ? r.data.result : [])) if (x && x.bvid) pool.push({ ...x, source: '哔哩哔哩' });
           const filteredNow = pool.filter((x) => classify(x).ok); if (filteredNow.length >= 4) break;
+        }
+        for (const kw of queries.slice(0, 2)) {
+          const bx = await fetchBingVideos(kw); if (bx.length) { j = j || { code: 0 }; for (const x of bx) pool.push(x); }
+          const sx = await fetch360Videos(kw); if (sx.length) { j = j || { code: 0 }; for (const x of sx) pool.push(x); }
+          if (pool.filter((x) => classify(x).ok).length >= 8) break;
         }
         if (!j) { json(res, 200, { ok: false, reason: '视频搜索暂不可用（' + String(lastErr || '网络无响应') + '）', items: [] }); return; }
         const seen = new Set(); const filtered = [];
-        for (const x of pool) { if (seen.has(x.bvid)) continue; seen.add(x.bvid); const cl = classify(x); if (cl.ok) filtered.push({ x, score: cl.score }); }
+        for (const x of pool) { const kk = String(x.bvid) + '|' + String(x.url || ''); if (seen.has(kk)) continue; seen.add(kk); const cl = classify(x); if (cl.ok) filtered.push({ x, score: cl.score + (/^哔哩哔哩$/.test(String(x.source || '')) ? 1 : 0) }); }
         filtered.sort((a, b) => (b.score - a.score) || ((Number(b.x.play) || 0) - (Number(a.x.play) || 0)));
-        const items = filtered.slice(0, 8).map(({ x }) => ({ bvid: String(x.bvid), title: strip(x.title), author: strip(x.author), duration: String(x.duration || ''), play: Number(x.play || 0), pic: String(x.pic || ''), url: 'https://www.bilibili.com/video/' + x.bvid, embed: 'https://player.bilibili.com/player.html?bvid=' + encodeURIComponent(x.bvid) + '&page=1&isOutside=true&autoplay=1&high_quality=1&qn=80&as_wide=1&danmaku=0' }));
+        const items = filtered.slice(0, 12).map(({ x }) => ({ bvid: String(x.bvid), title: strip(x.title), author: strip(x.author || x.source || ''), duration: String(x.duration || ''), play: Number(x.play || 0), pic: String(x.pic || ''), source: String(x.source || (x.bvid && !/^bing-/.test(x.bvid) ? '哔哩哔哩' : '全网搜索')), url: x.url || ('https://www.bilibili.com/video/' + x.bvid), embed: x.embed != null ? x.embed : ('https://player.bilibili.com/player.html?bvid=' + encodeURIComponent(x.bvid) + '&page=1&isOutside=true&autoplay=1&high_quality=1&qn=80&as_wide=1&danmaku=0') }));
         if (!items.length) { json(res, 200, { ok: false, reason: '没有找到符合「' + (grade || '') + (subject || '') + '」的准确视频，请换一个课节关键词或稍后重试。', items: [] }); return; }
         wbPrepVideoCache.set(cacheKey, { at: Date.now(), items }); if (wbPrepVideoCache.size > 80) wbPrepVideoCache.delete(wbPrepVideoCache.keys().next().value);
         json(res, 200, { ok: true, items, filtered: true, total: pool.length, kept: items.length });
@@ -8625,16 +8747,16 @@ open(sys.argv[2], 'w', encoding='utf-8').write(json.dumps(out, ensure_ascii=Fals
         }
         /* 非数学学科错题库：有原卷时先走原卷裁图；只有没有原卷（或裁图未产出题卡）时，才在下面回退到不伪造裁图的学科信息卡。 */
         let subjectBankN = 0;
-        /* 非数学：专家分析完成后立刻在后台调用当前模型生成同类型变式题组（与报告生成并行；不新开会话）。 */
+        /* 非数学：专家分析完成后立刻在后台调用当前模型生成学科提分专项训练（与报告生成并行；不新开会话）。 */
         let subjectVarLaunch = null;
         let subjectVariantDoc = '';
         let subjectPracticeOk = false;
         if (!isMathSubject) {
-          try { subjectVarLaunch = await launchSubjectVariants(ctx, dir, examName, className, mark); if (subjectVarLaunch && subjectVarLaunch.skipped) mark('variants', '生成同类型变式', 'skip', subjectVarLaunch.reason || ''); } catch (eV) { subjectVarLaunch = { ok: false, skipped: true, reason: String((eV && eV.message) || eV).slice(0, 120) }; mark('variants', '生成同类型变式', 'skip', subjectVarLaunch.reason); }
+          try { subjectVarLaunch = await launchSubjectVariants(ctx, dir, examName, className, mark); if (subjectVarLaunch && subjectVarLaunch.skipped) mark('variants', '生成学科提分专项训练', 'skip', subjectVarLaunch.reason || ''); } catch (eV) { subjectVarLaunch = { ok: false, skipped: true, reason: String((eV && eV.message) || eV).slice(0, 120) }; mark('variants', '生成学科提分专项训练', 'skip', subjectVarLaunch.reason); }
         }
-        /* 数学：错题库 + 每人练习；其他学科：同类型变式题组 + 分层练习（后面生成）。 */
+        /* 数学：错题库 + 每人练习；其他学科：学科提分专项训练 + 分层练习（后面生成）。 */
         if (isMathSubject) mark('practice', '建错题库 + 每人练习', 'doing', '');
-        else mark('practice', '同类型变式题 + 分层练习', 'wait', '准备生成学科同类型变式题组…');
+        else mark('practice', analysisSubject + '提分专项训练 + 分层练习', 'wait', '准备生成学科提分专项训练…');
         /* 所有学科上传的原卷都走同一套原卷裁图/错题库；数学保留旧兜底（无 paper 时把 pdf/docx 当原卷）。 */
         let paperFiles = allF.filter((f) => f && f.kind === 'paper').map((f) => String(f.path || '')).filter(Boolean);
         const attachFiles = allF.filter((f) => f && (f.kind === 'paper' || f.kind === 'answer')).map((f) => String(f.path || '')).filter(Boolean);
@@ -9028,30 +9150,30 @@ open(sys.argv[2], 'w', encoding='utf-8').write(json.dumps(out, ensure_ascii=Fals
           } catch { /* 忽略 */ }
         }
         } else {
-          /* 非数学学科：等待后台同类型变式 → 生成教师版/学生版/逐人变式练习（不依赖数学原卷裁图）。 */
+          /* 非数学学科：等待后台学科提分专项训练 → 生成教师版/学生版/逐人补弱练习（不依赖数学原卷裁图）。 */
           try {
             const ev = await ensureSubjectVariants(ctx, dir, examName, className, mark);
             if (ev.ok) {
               let nv = 0; try { const sv = JSON.parse(readFileSync(join(dir, 'subject_variants.json'), 'utf8')); nv = sv && sv.items ? Object.keys(sv.items).length : 0; } catch { nv = 0; }
-              mark('variants', '生成同类型变式', 'done', '已生成 ' + nv + ' 个板块的同类型变式题组（' + analysisSubject + '，含答案与解析）');
+              mark('variants', '生成学科提分专项训练', 'done', '已生成 ' + nv + ' 个板块的学科提分专项训练（' + analysisSubject + '，含答案与解析）');
               const pr = await Promise.resolve(runPy([join(sk, 'subject_practice.py'), '--dir', dir, '--out-dir', join(dir, 'practice'), '--subject', analysisSubject, '--class-name', className || '', '--exam-name', examName || ''], dir));
               let man = null; try { man = JSON.parse(readFileSync(join(dir, 'practice', 'manifest.json'), 'utf8')); } catch { man = null; }
-              const vd = join(dir, 'practice', '同类型变式题组-教师版.docx');
+              const vd = join(dir, 'practice', '学科提分专项训练-教师版.docx');
               subjectPracticeOk = !!(pr.ok && man && existsSync(vd));
               if (subjectPracticeOk) {
-                subjectVariantDoc = 'practice\\同类型变式题组-教师版.docx';
-                mark('practice', '同类型变式题 + 分层练习', 'done', '已生成同类型变式教师版/学生版 + 每人变式练习 ' + String(man.count || 0) + ' 份（' + analysisSubject + '）');
+                subjectVariantDoc = 'practice\\学科提分专项训练-教师版.docx';
+                mark('practice', analysisSubject + '提分专项训练 + 分层练习', 'done', '已生成学科提分专项训练教师版/学生版 + 每人变式练习 ' + String(man.count || 0) + ' 份（' + analysisSubject + '）');
               } else {
-                mark('practice', '同类型变式题 + 分层练习', 'fail', '变式题已生成，但练习文档未生成：' + String((pr && pr.out) || '').replace(/\s+/g, ' ').slice(0, 120));
+                mark('practice', analysisSubject + '提分专项训练 + 分层练习', 'fail', '变式题已生成，但练习文档未生成：' + String((pr && pr.out) || '').replace(/\s+/g, ' ').slice(0, 120));
               }
             } else if (ev.skipped) {
-              mark('variants', '生成同类型变式', 'skip', ev.reason || '后台模型不可用，跳过同类型变式');
-              mark('practice', '同类型变式题 + 分层练习', 'skip', '未生成同类型变式练习：' + (ev.reason || '模型不可用'));
+              mark('variants', '生成学科提分专项训练', 'skip', ev.reason || '后台模型不可用，跳过学科提分专项训练');
+              mark('practice', analysisSubject + '提分专项训练 + 分层练习', 'skip', '未生成学科提分专项训练练习：' + (ev.reason || '模型不可用'));
             } else {
-              mark('variants', '生成同类型变式', 'fail', ev.reason || '同类型变式生成失败');
-              mark('practice', '同类型变式题 + 分层练习', 'fail', '同类型变式未齐全：' + (ev.reason || '请重试'));
+              mark('variants', analysisSubject + '提分专项训练', 'fail', ev.reason || '学科提分专项训练生成失败');
+              mark('practice', analysisSubject + '提分专项训练 + 分层练习', 'fail', '学科提分专项训练未齐全：' + (ev.reason || '请重试'));
             }
-          } catch (eV2) { mark('variants', '生成同类型变式', 'fail', String((eV2 && eV2.message) || eV2).slice(0, 120)); mark('practice', '同类型变式题 + 分层练习', 'fail', '同类型变式/练习生成异常'); }
+          } catch (eV2) { mark('variants', analysisSubject + '提分专项训练', 'fail', String((eV2 && eV2.message) || eV2).slice(0, 120)); mark('practice', analysisSubject + '提分专项训练 + 分层练习', 'fail', '学科提分专项训练/练习生成异常'); }
         }
         /* 考点兜底：若 topics.json 缺失或仍是自动标注的泛化词（选择题/填空/解答…），用变式自带的考点补齐 */
         try {
@@ -9832,20 +9954,28 @@ open(sys.argv[2], 'w', encoding='utf-8').write(json.dumps(out, ensure_ascii=Fals
   const sentToday = new Map();   /* key: date|courseId */
   
   function wbAlarmWavBuffer() {
-    const sr = 44100; const secs = 1.8; const n = Math.round(sr * secs);
+    /* 温柔的音乐盒双音：A4→C5，慢起音、低幅度、长衰减，加一丝轻柔回声（只响一次）。 */
+    const sr = 44100; const secs = 1.55; const n = Math.round(sr * secs);
     const buf = Buffer.alloc(44 + n * 2);
     buf.write('RIFF', 0, 'ascii'); buf.writeUInt32LE(36 + n * 2, 4); buf.write('WAVE', 8, 'ascii'); buf.write('fmt ', 12, 'ascii');
     buf.writeUInt32LE(16, 16); buf.writeUInt16LE(1, 20); buf.writeUInt16LE(1, 22); buf.writeUInt32LE(sr, 24); buf.writeUInt32LE(sr * 2, 28); buf.writeUInt16LE(2, 32); buf.writeUInt16LE(16, 34);
     buf.write('data', 36, 'ascii'); buf.writeUInt32LE(n * 2, 40);
+    const notes = [{ at: 0, dur: 0.95, f: 440.0 }, { at: 0.34, dur: 1.19, f: 523.25 }];
+    const dry = new Float32Array(n);
     for (let i = 0; i < n; i += 1) {
       const t = i / sr; let v = 0;
-      for (let c = 0; c < 3; c += 1) {
-        const t0 = c * 0.6;
-        for (const [off, dur, fr] of [[0, 0.22, 880], [0.3, 0.22, 1175]]) {
-          const a = t0 + off; if (t >= a && t < a + dur) { const env = Math.min(1, (t - a) / 0.006, (a + dur - t) / 0.006); v += Math.sin(2 * Math.PI * fr * t) * 0.58 * Math.max(0, env); }
-        }
+      for (const note of notes) {
+        const lt = t - note.at; if (lt < 0 || lt >= note.dur) continue;
+        const attack = Math.min(1, lt / 0.045); const decay = Math.exp(-3.0 * lt / note.dur);
+        const w = 2 * Math.PI * note.f * lt;
+        const tone = Math.sin(w) + 0.16 * Math.sin(2 * w) + 0.045 * Math.sin(3 * w);
+        v += 0.17 * attack * decay * tone;
       }
-      buf.writeInt16LE(Math.max(-32767, Math.min(32767, Math.round(v * 32767))), 44 + i * 2);
+      dry[i] = v;
+    }
+    for (let i = 0; i < n; i += 1) {
+      const echo = i >= 3600 ? dry[i - 3600] * 0.22 : 0;
+      buf.writeInt16LE(Math.max(-32767, Math.min(32767, Math.round((dry[i] + echo) * 32767))), 44 + i * 2);
     }
     return buf;
   }
@@ -9874,6 +10004,7 @@ open(sys.argv[2], 'w', encoding='utf-8').write(json.dumps(out, ensure_ascii=Fals
       '    Add-Type -AssemblyName PresentationCore',
       '    $mp = New-Object System.Windows.Media.MediaPlayer',
       '    $mp.Open([Uri]$mp3)',
+      '    $mp.Volume = 1.0',
       '    $mp.Play()',
       '    $secs = [Math]::Max(4, [Math]::Min(28, [int]($text.Length * 0.23 + 2)))',
       '    Start-Sleep -Seconds $secs',
@@ -9886,7 +10017,7 @@ open(sys.argv[2], 'w', encoding='utf-8').write(json.dumps(out, ensure_ascii=Fals
       '    $s = New-Object System.Speech.Synthesis.SpeechSynthesizer',
       '    $zh = $s.GetInstalledVoices() | Where-Object { $_.VoiceInfo.Culture.Name -like "zh-CN*" } | Select-Object -First 1',
       '    if ($zh) { $s.SelectVoice($zh.VoiceInfo.Name) }',
-      '    $s.Rate = 2; $s.Speak($text)',
+      '    $s.Rate = 2; $s.Volume = 100; $s.Speak($text)',
       '  } catch {}',
       '}',
       'try { Remove-Item -LiteralPath $mp3 -Force } catch {}',
@@ -9904,7 +10035,7 @@ open(sys.argv[2], 'w', encoding='utf-8').write(json.dumps(out, ensure_ascii=Fals
       '    out = sys.argv[2]',
       '    for attempt in range(2):',
       '        try:',
-      '            c = edge_tts.Communicate(text, "zh-CN-XiaoyiNeural", rate="+8%", pitch="+50Hz")',
+      '            c = edge_tts.Communicate(text, "zh-CN-XiaoyiNeural", rate="+8%", pitch="+50Hz", volume="+100%")',
       '            await c.save(out)',
       '            return',
       '        except Exception:',
@@ -9946,8 +10077,8 @@ open(sys.argv[2], 'w', encoding='utf-8').write(json.dumps(out, ensure_ascii=Fals
       const cls = String(t.className || '').replace(/（/g, '').replace(/）/g, '') || '你们班';
       const subj = String(t.subject || '').trim();
       const what = startCn + '，你有' + cls + (subj ? '的' + subj + '课' : '的课');
-      if (Number(lead) === 0) return '叮咚！' + what + '，现在就要开始啦，快去上课吧！';
-      return '叮咚！' + what + '，还有' + wbVoiceCount(Number(lead)) + '分钟，记得准备哦！';
+      if (Number(lead) === 0) return '上课提醒：' + what + '，现在就要开始啦，快去上课吧！';
+      return '上课提醒：' + what + '，还有' + wbVoiceCount(Number(lead)) + '分钟，记得准备哦！';
     } catch { return ''; }
   }
   function wbVoiceMemo(data) {
@@ -10042,10 +10173,10 @@ open(sys.argv[2], 'w', encoding='utf-8').write(json.dumps(out, ensure_ascii=Fals
         'try {',
         '  [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null',
         '  $xml = New-Object Windows.Data.Xml.Dom.XmlDocument',
-        "  $xml.LoadXml('<toast duration=\"long\"><visual><generic binding=\"template\" template=\"ToastGeneric\"><text>" + safeTitle + "</text><text>" + safe + "</text></generic></visual><audio src=\"ms-winsoundevent:Notification.Looping.Alarm\" loop=\"true\"/></toast>')",
+        "  $xml.LoadXml('<toast scenario=\"reminder\" duration=\"long\"><visual><generic binding=\"template\" template=\"ToastGeneric\"><text>" + safeTitle + "</text><text>" + safe + "</text></generic></visual><audio silent=\"true\"/></toast>')",
         '  $t = [Windows.UI.Notifications.ToastNotification]::new($xml)',
         "  [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('HDS教师工作台').Show($t)",
-        "  try { (New-Object System.Media.SoundPlayer (Join-Path $PSScriptRoot 'alarm.wav')).PlaySync() } catch { try { [System.Media.SystemSounds]::Exclamation.Play(); [console]::Beep(880, 250) } catch {} }",
+        "  try { (New-Object System.Media.SoundPlayer (Join-Path $PSScriptRoot 'alarm.wav')).PlaySync() } catch {}",
         "  if (Test-Path (Join-Path $PSScriptRoot 'voice-say.ps1')) { & (Join-Path $PSScriptRoot 'voice-say.ps1') (Join-Path $PSScriptRoot 'voice.json') }",
         '  exit 0',
         '} catch {',
@@ -10055,7 +10186,7 @@ open(sys.argv[2], 'w', encoding='utf-8').write(json.dumps(out, ensure_ascii=Fals
         '  $n.Icon = [System.Drawing.SystemIcons]::Information',
         '  $n.Visible = $true',
         "  $n.ShowBalloonTip(8000, '" + safeTitle + "', '" + safe.replace(/'/g, "''") + "', [System.Windows.Forms.ToolTipIcon]::Info)",
-        "  try { (New-Object System.Media.SoundPlayer (Join-Path $PSScriptRoot 'alarm.wav')).PlaySync() } catch { try { [System.Media.SystemSounds]::Exclamation.Play(); [console]::Beep(880, 250) } catch {} }",
+        "  try { (New-Object System.Media.SoundPlayer (Join-Path $PSScriptRoot 'alarm.wav')).PlaySync() } catch {}",
         "  if (Test-Path (Join-Path $PSScriptRoot 'voice-say.ps1')) { & (Join-Path $PSScriptRoot 'voice-say.ps1') (Join-Path $PSScriptRoot 'voice.json') }",
         '  Start-Sleep -Seconds 8',
         '  $n.Visible = $false',
@@ -10115,19 +10246,18 @@ open(sys.argv[2], 'w', encoding='utf-8').write(json.dumps(out, ensure_ascii=Fals
         'param([Parameter(Mandatory=$true)][string]$PayloadFile)',
         "$ErrorActionPreference='SilentlyContinue'",
         "$p = Get-Content -Raw -Encoding UTF8 -LiteralPath $PayloadFile | ConvertFrom-Json",
+        "if (Get-Process -Name 'DeepSeek Harness' -ErrorAction SilentlyContinue) { exit 0 }",
         '$title = [string]$p.title; $text = [string]$p.text',
-        'try { [System.Media.SystemSounds]::Exclamation.Play() } catch {}',
         'try {',
         '  Add-Type -AssemblyName System.Windows.Forms',
         '  Add-Type -AssemblyName System.Drawing',
-        "  try { (New-Object System.Media.SoundPlayer (Join-Path $PSScriptRoot 'alarm.wav')).PlaySync() } catch {}",
 '  [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null',
         '  $xml = New-Object Windows.Data.Xml.Dom.XmlDocument',
         '  $safe = [System.Security.SecurityElement]::Escape($text); $st = [System.Security.SecurityElement]::Escape($title)',
-        "  $xml.LoadXml('<toast duration=\"long\"><visual><generic binding=\"template\" template=\"ToastGeneric\"><text>' + $st + '</text><text>' + $safe + '</text></generic></visual><audio src=\"ms-winsoundevent:Notification.Looping.Alarm\" loop=\"true\"/></toast>')",
+        "  $xml.LoadXml('<toast scenario=\"reminder\" duration=\"long\"><visual><generic binding=\"template\" template=\"ToastGeneric\"><text>' + $st + '</text><text>' + $safe + '</text></generic></visual><audio silent=\"true\"/></toast>')",
         '  $t = [Windows.UI.Notifications.ToastNotification]::new($xml)',
         "  [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('HDS教师工作台').Show($t)",
-        "  try { (New-Object System.Media.SoundPlayer (Join-Path $PSScriptRoot 'alarm.wav')).PlaySync() } catch { try { [System.Media.SystemSounds]::Exclamation.Play(); [console]::Beep(880, 250) } catch {} }",
+        "  try { (New-Object System.Media.SoundPlayer (Join-Path $PSScriptRoot 'alarm.wav')).PlaySync() } catch {}",
         "  try { & (Join-Path $PSScriptRoot 'voice-say.ps1') $PayloadFile } catch {}",
         '  exit 0',
         '} catch {',
@@ -10290,7 +10420,7 @@ open(sys.argv[2], 'w', encoding='utf-8').write(json.dumps(out, ensure_ascii=Fals
               const dDup = readData(root0); dDup.data.settings.reminder.lastMemoReminder = today; writeData(root0, dDup.data);
             } else {
               const nl = String.fromCharCode(10); const memoText = ['【教学备忘提醒】', memoLine].join(nl);
-              const sayMemo = '叮咚！' + wbVoiceMemo(data).replace(/^另外，/, '');
+              const sayMemo = '教学备忘提醒：' + wbVoiceMemo(data).replace(/^另外，/, '');
               const sentMemo = await sendReminder(memoText, '教学备忘提醒', undefined, sayMemo);
               if (sentMemo && sentMemo.ok) {
                 reminderMarkSent(root0, memoKey);

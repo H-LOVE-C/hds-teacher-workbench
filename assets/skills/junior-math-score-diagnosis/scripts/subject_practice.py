@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""非数学学科同类型变式题组：教师版（含答案/解析）+ 学生版 + 按学生薄弱板块生成个人练习。
+"""非数学学科提分专项训练：教师版（含答案/解析）+ 学生版 + 按学生薄弱板块生成个人练习。
 
 读取 subject_expert.json + subject_variants.json + diagnosis.json；输出到 practice/。
 变式由同类型题组构成：阅读/实验/材料/写作等以完整材料+2–3 小题呈现；选择题以题组呈现，均在 stem 内自洽。
@@ -89,7 +89,7 @@ def render_variant(doc, v, with_answer=True, start_no=1):
         for _ in range(4):
             para(doc, ' ', 10.5, False, None, None, 6)
 
-BANK_KEYS = {'英语': ['single', 'vocab'], '语文': ['accumulate'], '物理': ['basic', 'choice'], '化学': ['choice', 'fill'], '道德与法治': ['choice'], '道法': ['choice'], '政治': ['choice'], '历史': ['choice'], '地理': ['choice'], '生物': ['choice']}
+BANK_KEYS = {'英语': ['single', 'vocab'], '语文': ['accumulate'], '物理': ['basic', 'choice'], '化学': ['choice', 'fill'], '道德与法治': ['choice'], '道法': ['choice'], '政治': ['choice'], '历史': ['choice'], '地理': ['choice'], '生物': ['choice'], '生物学': ['choice'], '科学': ['choice'], '信息科技': ['choice'], '信息技术': ['choice'], '体育': ['choice'], '体育与健康': ['choice'], '音乐': ['choice'], '美术': ['choice'], '劳动': ['choice'], '综合实践': ['choice'], '综合实践活动': ['choice'], '心理': ['choice'], '心理健康': ['choice']}
 SUBJECT_STRATEGY = {
  '英语': '阅读/完形用完整新语篇+全套小题；单选做语法微专题；写作按审题—提纲—范文片段。',
  '语文': '阅读给完整新文本+3–4题；古诗文给完整选文；积累做字词病句微练；写作给审题提纲。',
@@ -99,6 +99,13 @@ SUBJECT_STRATEGY = {
  '历史': '材料解析给完整史料+分层设问；观点探究给史实提纲与论证要求。',
  '地理': '区域综合题给完整文字/表格情境+多问；训练区域认知与综合思维。',
  '生物': '实验/生理题给完整资料与数据+多问；训练变量、对照、结论规范。',
+ '科学': '实验探究给完整观察/数据+3问；强调变量、对照、证据和结论。',
+ '信息科技': '算法/程序/数据情境给完整文字或代码+2–3问；练读程序、补全、解释。',
+ '体育': '体育知识与技能情境给完整动作/比赛情境+2–3问；不要求观看视频。',
+ '音乐': '听辨欣赏给文字或简谱情境+2–3问；艺术实践给任务和评价标准。',
+ '美术': '欣赏与创作给完整描述+2–3问，或给创作任务和评价标准。',
+ '劳动': '劳动项目给任务、工具、材料和安全情境+3问。',
+ '综合实践': '项目式任务给真实问题/调查资料/数据+3问。',
 }
 
 def _crop_paths(d, no):
@@ -224,7 +231,7 @@ def make_doc(heading, sub, sections, variants, teacher=True, note='', name='', c
     return doc
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description='非数学学科同类型变式题组 → Word 教师版/学生版/个人练习')
+    ap = argparse.ArgumentParser(description='非数学学科提分专项训练 → Word 教师版/学生版/个人练习')
     ap.add_argument('--dir', required=True)
     ap.add_argument('--out-dir', default='')
     ap.add_argument('--subject', default='')
@@ -236,6 +243,8 @@ def main(argv=None):
     variants_raw = load(os.path.join(d, 'subject_variants.json'), {}) or {}
     items = variants_raw.get('items') if isinstance(variants_raw.get('items'), dict) else {}
     subj = a.subject or expert.get('subject') or '学科'
+    if str(subj).strip() == '英语':
+        items = {k: v for k, v in items.items() if k not in ('listening', 'listen_fill')}
     exam = a.exam_name or (expert.get('exam') or {}).get('name') or ''
     cls = a.class_name or ''
     sections = expert.get('sections') or []
@@ -262,8 +271,8 @@ def main(argv=None):
     os.makedirs(personal, exist_ok=True)
     subtitle = (cls + ' · ' if cls else '') + (exam or '本次考试') + ' · ' + subj
     files = []
-    teach_name = '同类型变式题组-教师版.docx'
-    stud_name = '同类型变式练习-学生版.docx'
+    teach_name = '学科提分专项训练-教师版.docx'
+    stud_name = '学科提分专项训练-学生版.docx'
     teacher_doc = make_doc(subj + ' · 学科提分专项训练（教师版）', subtitle, ordered, items, True, '按本班失分最重板块生成｜按学科专家设计的提分任务，不是原题｜答案与解析仅供教师使用', class_name=cls, exam=exam)
     tp = os.path.join(out_dir, teach_name); teacher_doc.save(tp); files.append(teach_name)
     student_doc = make_doc(subj + ' · 学科提分专项训练（学生版）', subtitle, ordered, items, False, '先独立完成，再对照教师版答案订正', class_name=cls, exam=exam)
@@ -305,7 +314,7 @@ def main(argv=None):
     manifest = {'subject': subj, 'exam': exam, 'className': cls, 'generatedAt': datetime.datetime.now().strftime('%Y-%m-%d %H:%M'), 'teacherDoc': teach_name, 'studentDoc': stud_name, 'classFiles': files, 'perStudent': per, 'count': len(per), 'sections': [s.get('label') for s in ordered], 'bankKeys': bank_keys, 'strategy': SUBJECT_STRATEGY.get(str(subj), '')}
     with open(os.path.join(out_dir, 'manifest.json'), 'w', encoding='utf-8') as f:
         json.dump(manifest, f, ensure_ascii=False, indent=2)
-    print(f'✅ {subj}同类型变式：{len(ordered)} 个板块；教师版/学生版已生成；个人练习 {len(per)} 份（含原题重做） → {out_dir}')
+    print(f'✅ {subj}学科提分专项训练：{len(ordered)} 个板块；教师版/学生版已生成；个人练习 {len(per)} 份（含原题重做） → {out_dir}')
     return 0
 
 if __name__ == '__main__':

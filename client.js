@@ -2286,6 +2286,8 @@ window.__ModuleLoader__.load({
         /* 用户改完表单/时间后直接点「保存」：先把格子里尚未按回车确认的编辑并入草稿，再落盘。 */
         if (editingRef.current) commitEdit(editingRef.current);
         let d = draftRef.current; if (!d) return false;
+        /* 点击保存/确认就先退出编辑与提醒面板，立刻有响应；不等网络回包。若校验失败下方面板会由调用方再打开。 */
+        setEdit(false); setEditing(null); editingRef.current = null;
         /* 常见的是 OCR 起止颠倒（早读 08:00–07:50）。保存前自动交换 ≤4 小时的时间反转，改完继续保存，不再卡死。 */
         let fixedRev = 0;
         const fixedPeriods = (d.periods || []).map((p) => { const st = toMin(p.start), en = toMin(p.end); if (st > en && en >= 0 && st - en <= 240) { fixedRev += 1; return { ...p, start: p.end, end: p.start }; } return p; });
@@ -2299,9 +2301,11 @@ window.__ModuleLoader__.load({
         try {
           await postJSON('course/save', { data: { ...d, title, termStart } });
           const savedNow = { ...d, title, termStart };
-          setData(savedNow);
+          /* 已保存的同一份对象同时回填 data 与 draft，立刻消掉「有未保存的修改」，并退出编辑模式。 */
+          setData(savedNow); setDraft(savedNow); draftRef.current = savedNow; setEdit(false); setEditing(null); editingRef.current = null;
           try { window.dispatchEvent(new CustomEvent('wb-course-table-updated', { detail: savedNow })); } catch (e0) { /* 忽略 */ }
-          try { if (props.actions && typeof props.actions.reload === 'function') await props.actions.reload(); } catch (e0) { /* 忽略 */ }
+          /* 已落盘就立即返回并关闭确认框：父级 reload 在后台刷新，不阻塞 setShowRem(false)（否则新加课节/提醒设置后按钮看似“没反应”）。 */
+          try { if (props.actions && typeof props.actions.reload === 'function') Promise.resolve(props.actions.reload()).catch(() => {}); } catch (e0) { /* 忽略 */ }
           const t = new Date();
           setMsg('已保存 ' + pad(t.getHours()) + ':' + pad(t.getMinutes()) + '，首页「今日课程」已同步' + (fixedRev ? '（已自动纠正 ' + fixedRev + ' 处时间起止颠倒）' : ''));
           return true;
@@ -2747,7 +2751,7 @@ window.__ModuleLoader__.load({
           const old = (dd.courses || []).find((x) => x.weekday === e.w && x.periodStartId === p.id);
           const cs = (dd.courses || []).filter((x) => !(x.weekday === e.w && x.periodStartId === p.id));
           const nm = String(e.cls || '').trim();
-          if (nm) cs.push({ id: (old && old.id) || ('c' + Date.now().toString(36)), weekday: e.w, periodStartId: p.id, periodEndId: p.id, className: nm, subject: (String(e.subj || '').trim() || USER_SUBJ), color: (old && old.color) || classColors[nm] || (ALLCLS.length ? classColor(nm) : palette), note: '', remindMinutes: 10, remind: true });
+          if (nm) cs.push({ id: (old && old.id) || ('c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5)), weekday: e.w, periodStartId: p.id, periodEndId: p.id, className: nm, subject: (String(e.subj || '').trim() || USER_SUBJ), color: (old && old.color) || classColors[nm] || (ALLCLS.length ? classColor(nm) : palette), note: '', remindMinutes: 10, remind: true });
           return { ...dd, courses: cs };
         });
       }
@@ -2771,7 +2775,7 @@ window.__ModuleLoader__.load({
       }
       function addPeriod() {
         pushHist();
-        setD((dd) => { const ps = (dd.periods || []).slice(); const last = ps[ps.length - 1]; const st = last ? toMin(last.end) + 10 : 8 * 60; const id = 'p' + (Date.now().toString(36)); ps.push({ id, index: ps.length + 1, label: '第' + (ps.length + 1) + '节', section: last ? last.section : 'morning', start: fmt(st), end: fmt(st + 45) }); return { ...dd, periods: ps }; });
+        setD((dd) => { const ps = (dd.periods || []).slice(); const last = ps[ps.length - 1]; const st = last ? toMin(last.end) + 10 : 8 * 60; const id = 'p' + (Date.now().toString(36) + Math.random().toString(36).slice(2, 5)); ps.push({ id, index: ps.length + 1, label: '第' + (ps.length + 1) + '节', section: last ? last.section : 'morning', start: fmt(st), end: fmt(st + 45) }); return { ...dd, periods: ps }; });
       }
       function delPeriod(idx) {
         const p = periods[idx]; if (!p) return;
@@ -2798,8 +2802,10 @@ window.__ModuleLoader__.load({
         setShowRem(false); setMsg('已取消提醒设置修改');
       }
       async function confirmReminder() {
+        /* 点击即收，先关闭提醒设置；只有保存校验失败才重新打开让用户修改。 */
+        setShowRem(false);
         const ok = await save();
-        if (ok) setShowRem(false);
+        if (!ok) setShowRem(true);
       }
       async function testNotify() {
         setMsg('正在发送系统闹钟测试…');
@@ -3007,7 +3013,7 @@ window.__ModuleLoader__.load({
         const push = (s0) => { const v = String(s0 == null ? '' : s0).trim(); if (v && out.indexOf(v) < 0) out.push(v); };
         for (const s0 of (selExam && Array.isArray(selExam.subjects) ? selExam.subjects : [])) push(s0);
         push(prof0.subject);
-        for (const s0 of ['语文', '数学', '英语', '物理', '化学', '生物', '政治', '历史', '地理', '道德与法治', '科学', '信息技术', '体育', '音乐', '美术']) push(s0);
+        for (const s0 of SUBJECTS_PRIMARY.concat(SUBJECTS_JUNIOR)) push(s0);
         return out;
       })();
       /* 工作台清空/重置后 analysisEpoch 会变：旧的本地缓存（结果/进度/消息）一律作废，避免“新用户”看到旧记录 */
@@ -3118,6 +3124,16 @@ window.__ModuleLoader__.load({
       function clearOldRun() {
         setSteps([]); setResult(null); setMsg(''); setT0(0); setNow(Date.now()); setBusy(false);
         try { wbaSave({ classId: '', busy: false, startedAt: 0, steps: [], result: null, msg: '' }); } catch (e) { /* 忽略 */ }
+      }
+
+      /* 第一次分析完成后：清掉本轮上传/结果，回到账号登录界面，走下一场考试分析完整流程。 */
+      function beginNextExamAnalysis() {
+        try { clearOldRun(); } catch (e) { /* 忽略 */ }
+        setFiles([]); setExtras([]); setMatList([]); setSheetAsk(false); setSheetFetched(false); setSheetMsg('');
+        setMatStep(0); setMatStage('ask'); setBusy(false); setT0(0); setNow(Date.now()); setRebuilding(false);
+        setExamAsk(false); setClassAsk(false); setSelExam(null); setClassPick(''); setQtClsId(''); setQExams([]);
+        setQtMsg(''); setQtPwd(''); setQtLogged(false); setQtAsk(true);
+        try { if (typeof window !== 'undefined' && window.scrollTo) window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) { /* 忽略 */ }
       }
 
       /* 把 /analysis/latest 返回的记录整理成页面用的结果对象（失败原因取第一个 fail 步骤） */
@@ -3514,7 +3530,7 @@ window.__ModuleLoader__.load({
           },
             h('input', { type: 'file', multiple: true, style: { display: 'none' }, onChange: (e) => { upload(e.target.files); e.target.value = ''; } }),
             h('div', { style: { fontSize: '14px', fontWeight: 600 } }, '把七天网络的「原始分报告」压缩包拖进来，或点这块区域选择'),
-            h('div', { style: { fontSize: '12px', color: '#8f959e', marginTop: '4px' } }, '按所选学科（' + subjectPick + '）读报表 → 逐人逐题诊断 → Word + Excel；' + '所有学科均含学科专家分析、错题库、同类型变式题组与逐人补弱练习；上传原卷后按原卷裁图建错题库。'),
+            h('div', { style: { fontSize: '12px', color: '#8f959e', marginTop: '4px' } }, '按所选学科（' + subjectPick + '）读报表 → 逐人逐题诊断 → Word + Excel；' + '所有学科均含学科专家分析、错题库、本学科提分专项训练与逐人补弱练习；上传原卷后按原卷裁图建错题库。'),
           ),
           msg ? h('div', { style: { marginTop: '8px', fontSize: '12.5px', color: (result && result.ok === false) ? (result.reportOk ? '#b45309' : '#b4232c') : '#12808A' } }, msg) : null,
           qtMsg ? h('div', { style: { marginTop: '6px', fontSize: '12px', color: '#4a5058' } }, qtMsg) : null,
@@ -3523,18 +3539,19 @@ window.__ModuleLoader__.load({
           h('div', { className: 'wb-actions', style: { marginTop: '10px' } },
             h('button', { type: 'button', className: 'wb-btn primary', disabled: busy || qtBusy || upBusy || !hasReport, onClick: start },
               busy ? ('正在分析… 已用 ' + Math.max(0, Math.round((now - t0) / 1000)) + ' 秒') : (upBusy ? '正在上传…' : (qtBusy ? '答题卡下载中…' : '开始分析'))),
+            (result && result.ok && result.analysis && !busy) ? h('button', { type: 'button', className: 'wb-btn', onClick: beginNextExamAnalysis }, '准备下一场考试分析') : null,
           ),
         ),
         (steps.length || busy) ? h('div', { className: 'wb-panel', style: { marginTop: '10px' } },
           h('b', { style: { fontSize: '13px' } }, '分析进度'),
           h('div', { style: { marginTop: '8px', fontSize: '12.5px', lineHeight: 2, color: '#4a5058' } },
             steps.length ? steps.map((st, i) => h('div', { key: st.key || i, style: { color: st.status === 'fail' ? '#b4232c' : undefined } },
-              (i + 1) + '. ' + st.label + '　' + (st.status === 'done' ? '✓' : st.status === 'fail' ? '✗ ' + (st.detail || '') : st.status === 'doing' ? '进行中…' : st.status === 'skip' ? '跳过' : '等待') + (st.status === 'done' && st.detail ? '（' + st.detail + '）' : '') + (st.status === 'skip' && st.detail ? '（' + st.detail + '）' : '')))
+              (i + 1) + '. ' + String(st.label || '').replaceAll('同类型变式', '学科提分专项训练') + '　' + (st.status === 'done' ? '✓' : st.status === 'fail' ? '✗ ' + (st.detail || '') : st.status === 'doing' ? '进行中…' : st.status === 'skip' ? '跳过' : '等待') + (st.status === 'done' && st.detail ? '（' + st.detail + '）' : '') + (st.status === 'skip' && st.detail ? '（' + st.detail + '）' : '')))
               : h('div', null, '正在执行…'),
             busy && !steps.length ? h('div', { className: 'wb-note' }, '已用 ' + Math.max(0, Math.round((now - t0) / 1000)) + ' 秒，请勿关闭页面') : null),
           result && result.analysis ? h('div', { className: 'wb-actions', style: { marginTop: '8px' } },
             h('button', { type: 'button', className: 'wb-btn primary', onClick: () => openPath(result.analysis.dir + '\\' + (result.analysis.docxName || ((result.analysis.subject || '数学') + '成绩诊断报告.docx'))) }, '打开 Word 报告'),
-            (result.analysis.variantDoc ? h('button', { type: 'button', className: 'wb-btn', onClick: () => openPath(result.analysis.dir + '\\' + String(result.analysis.variantDoc)) }, '打开同类型变式题（教师版）') : null),
+            (result.analysis.variantDoc ? h('button', { type: 'button', className: 'wb-btn', onClick: () => openPath(result.analysis.dir + '\\' + String(result.analysis.variantDoc)) }, '打开本学科提分专项训练（教师版）') : null),
             h('button', { type: 'button', className: 'wb-btn', onClick: () => openPath(result.analysis.dir + '\\' + (result.analysis.xlsxName || ((result.analysis.subject || '数学') + '成绩诊断数据.xlsx'))) }, '打开 Excel'),
             (Number(result.analysis.answerCount || 0) > 0 ? h('button', { type: 'button', className: 'wb-btn', onClick: () => openPath(result.analysis.dir + '\\sheets', true) }, '查看答题卡（' + result.analysis.answerCount + ' 张）') : null),
             h('button', { type: 'button', className: 'wb-btn ghost', onClick: () => openPath(result.analysis.dir, true) }, '在文件夹中打开'),
@@ -4794,7 +4811,7 @@ window.__ModuleLoader__.load({
       const rtModal = rt ? h(Modal, { title: rt.mode === 'class' ? '班级错题重组' : '年级错题重组', onClose: rtClose, width: '640px' },
         h('div', { style: { fontSize: '12.5px', color: '#5a6472', lineHeight: 1.7, marginBottom: '10px' } },
           (rt.mode === 'class' ? '先选班级，再勾选要重组的考试；' : '勾选要重组的考试；')
-          + '数学：调用原卷裁图，按 A3 横向两栏标准试卷重排；语文/英语/物理/化学/道法/历史：用同类型变式题组生成学科重测卷。同一份卷请只勾选同一学科（不同学科会自动拒绝，避免混卷）。'),
+          + '数学：调用原卷裁图，按 A3 横向两栏标准试卷重排；语文/英语/物理/化学/道法/历史：用本学科提分专项训练生成学科重测卷。同一份卷请只勾选同一学科（不同学科会自动拒绝，避免混卷）。'),
         rt.mode === 'class' ? h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '10px' } },
           rtClassList.length ? rtClassList.map((c0) => h('button', { key: c0.id, type: 'button', onClick: () => rtPickClass(c0.id), style: { padding: '6px 14px', borderRadius: '999px', border: '1px solid ' + (rt.classId === c0.id ? '#12808A' : '#dbe3ec'), background: rt.classId === c0.id ? '#12808A' : '#fff', color: rt.classId === c0.id ? '#fff' : '#333', fontSize: '12.5px', cursor: 'pointer' } }, c0.name + '（' + all.filter((b) => b.classId === c0.id || b.className === c0.name).length + ' 题）'))
             : h('span', { className: 'wb-note' }, '还没有带错题的班级')) : null,
@@ -4977,8 +4994,8 @@ window.__ModuleLoader__.load({
     ]);
     const TEACHER_AVATAR_BY_ID = Object.fromEntries(TEACHER_AVATARS.map((a) => [a.id, a]));
     function defaultTeacherAvatar(subject) {
-      const s = String(subject || '');
-      const hit = TEACHER_AVATAR_GROUPS.find(([, label]) => s.indexOf(label) >= 0);
+      const s = String(subject || '').replace(/道德与法治|思想政治|政治/g, '道法').replace(/体育与健康/g, '体育').replace(/信息技术/g, '信息科技').replace(/综合实践活动/g, '综合实践').replace(/生物学/g, '生物');
+      const hit = TEACHER_AVATAR_GROUPS.find(([, label]) => s.indexOf(label) >= 0 || label.indexOf(s) >= 0);
       return hit ? ('teacher-' + hit[0] + '-m') : 'teacher-math-m';
     }
     function Avatar({ id, size }) {
@@ -5122,8 +5139,8 @@ window.__ModuleLoader__.load({
       junior: ['七年级', '八年级', '九年级'],
       senior: ['高一', '高二', '高三'],
     };
-    const SUBJECTS_PRIMARY = ['语文', '数学', '英语', '道德与法治', '科学', '体育与健康', '音乐', '美术', '书法', '劳动', '信息科技', '心理健康', '综合实践'];
-    const SUBJECTS_JUNIOR = ['语文', '数学', '英语', '物理', '化学', '生物', '道德与法治', '历史', '地理', '体育与健康', '音乐', '美术', '信息科技', '综合实践'];
+    const SUBJECTS_PRIMARY = ['语文', '数学', '英语', '科学', '道法', '音乐', '美术', '体育', '劳动', '综合实践'];
+    const SUBJECTS_JUNIOR = ['语文', '数学', '英语', '物理', '化学', '生物', '道法', '历史', '地理', '信息科技', '体育', '音乐', '美术', '劳动', '综合实践'];
     const SUBJECTS_SENIOR = ['语文', '数学', '英语', '物理', '化学', '生物', '思想政治', '历史', '地理', '体育与健康', '音乐', '美术', '信息技术', '通用技术'];
         /* 统一配色：同一个班永远同一个颜色，不同班颜色不同（黄/红/蓝…按顺序） */
     const CLASS_PALETTE = ['#F3C74F', '#E8505B', '#4C7DF0', '#12A594', '#8B5CF6', '#E0733B', '#2E9E5B', '#0E8FB8'];

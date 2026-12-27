@@ -20,6 +20,7 @@ window.__ModuleLoader__.load({
           const [bookId, setBookId] = useState('');
           const [itemId, setItemId] = useState('');
           const [bookPage, setBookPage] = useState(1);
+          const [pageTick, setPageTick] = useState(0);
           const [openCh, setOpenCh] = useState({});
           const [dirCh, setDirCh] = useState('');
           const [sideTab, setSideTab] = useState('brief');
@@ -106,12 +107,29 @@ window.__ModuleLoader__.load({
             const bestPg = Math.max.apply(null, anchors.map((x) => x.pg));
             const same = anchors.filter((x) => x.pg === bestPg);
             const keep = same.find((x) => x.it.id === itemId);
-            const pick = keep || same[0];
+            const pick = keep || same.find((x) => x.it.sub) || same[0];
             if (pick && pick.it.id !== itemId) {
               setItemId(pick.it.id); setDirCh(pick.ch.id);
               setOpenCh((prev) => (prev[pick.ch.id] ? prev : Object.assign({}, prev, { [pick.ch.id]: true })));
             }
-          }, [tab, bookId, bookPage, itemId, catData && selVol && selVol.id]);
+          }, [tab, bookId, bookPage, itemId, pageTick, catData && selVol && selVol.id]);
+
+          /* 每 2 秒重新对一次当前页→目录课时（页面、视频输入框随之刷新）；即使翻页事件丢失也能同步。 */
+          useEffect(() => { const t = setInterval(() => setPageTick((x) => x + 1), 2000); return () => clearInterval(t); }, []);
+
+          /* 每 2 秒同步一次 catalogs：本地目录文件刚更新时，无需整页刷新也能拿到新的小标题锚点并立即切换教研卡。 */
+          useEffect(() => {
+            let alive = true;
+            const t = setInterval(async () => {
+              if (tab !== 'book' || verifying) return;
+              try {
+                const r = await actions.getRaw('prep/catalog');
+                if (!alive || !r || !r.ok || !r.catalog) return;
+                setCat((prev) => { try { if (prev && prev.ok && prev.catalog && JSON.stringify(prev.catalog.volumes || []) === JSON.stringify(r.catalog.volumes || [])) return prev; } catch { /* 比较失败时更新 */ } return r; });
+              } catch (e) { /* 下次再试 */ }
+            }, 2000);
+            return () => { alive = false; clearInterval(t); };
+          }, [tab, verifying]);
 
     
           useEffect(() => {
@@ -145,14 +163,14 @@ window.__ModuleLoader__.load({
     
           useEffect(() => {
             if (!selItem) return;
-            setVq([prof.grade, prof.subject, selVol && selVol.volume].filter(Boolean).join('') + (String(selItem.title || '').replace(/^\d+(?:\.\d+)*[.．、]?\s*/, '') ? ' ' + String(selItem.title || '').replace(/^\d+(?:\.\d+)*[.．、]?\s*/, '') : '') + ' 教学视频');
+            setVq([prof.grade, prof.subject, selVol && selVol.volume].filter(Boolean).join('') + (String(selItem.title || '') ? ' ' + String(selItem.title || '') : '') + ' 公开课 示范课 优质课');
             setVideos([]); setVideosErr(''); setVideo(null);
           }, [itemId]);
 
           /* 当前在视频页时，翻到新课时自动重新搜索；切到视频标签也会按当前课时补搜，避免仍显示上一课的视频。 */
           useEffect(() => {
             if (tab !== 'book' || sideTab !== 'video' || !selItem || selItem.kind === 'full') return;
-            const qNow = [prof.grade, prof.subject, selVol && selVol.volume].filter(Boolean).join('') + (String(selItem.title || '').replace(/^\d+(?:\.\d+)*[.．、]?\s*/, '') ? ' ' + String(selItem.title || '').replace(/^\d+(?:\.\d+)*[.．、]?\s*/, '') : '') + ' 教学视频';
+            const qNow = [prof.grade, prof.subject, selVol && selVol.volume].filter(Boolean).join('') + (String(selItem.title || '') ? ' ' + String(selItem.title || '') : '') + ' 公开课 示范课 优质课';
             searchVideos(qNow);
           }, [itemId, sideTab]);
     
@@ -380,14 +398,15 @@ window.__ModuleLoader__.load({
               h('div', { className: 'wb-prep-videohead' },
                 h('b', null, '🎬 教学视频'),
                 h('span', { style: { flex: '1 1 auto' } }),
-                h('span', { className: 'wb-prep-note', style: { fontSize: '11px' } }, '站内播放 · 不跳转网页'),
+                h('span', { className: 'wb-prep-note', style: { fontSize: '11px' } }, 'B站可站内播放 · 全网结果按当前页课时筛选'),
               ),
               h('div', { className: 'wb-prep-videosearch' },
                 h('input', { value: vq, placeholder: '输入课节关键词，找教学视频', onChange: (e) => setVq(e.target.value), onKeyDown: (e) => { if (e.key === 'Enter') searchVideos(); } }),
                 h('button', { type: 'button', onClick: () => searchVideos(), disabled: videosLoad }, videosLoad ? '搜索中…' : '站内搜'),
               ),
               h('div', { className: 'wb-prep-videoframe', ref: videoRef },
-                video ? h('iframe', { src: video.embed, title: video.title, allowFullScreen: true, allow: 'autoplay; fullscreen; encrypted-media; picture-in-picture', sandbox: 'allow-scripts allow-same-origin allow-presentation', frameBorder: '0' })
+                video ? (video.embed ? h('iframe', { src: video.embed, title: video.title, allowFullScreen: true, allow: 'autoplay; fullscreen; encrypted-media; picture-in-picture', sandbox: 'allow-scripts allow-same-origin allow-presentation', frameBorder: '0' })
+                  : h('div', { style: { textAlign: 'center', padding: '18px 20px' } }, h('div', { style: { fontSize: '17px', fontWeight: 700, color: '#e8f7f5', marginBottom: '8px' } }, '▶ ' + (video.title || '教学视频')), h('a', { href: video.url, target: '_blank', rel: 'noopener noreferrer', style: { display: 'inline-block', padding: '8px 16px', borderRadius: '9px', background: '#2AB3A6', color: '#062b2a', fontWeight: 700, textDecoration: 'none' } }, '打开原视频' + (video.source ? ' · ' + video.source : '')), h('div', { style: { fontSize: '11px', color: '#8fb4b5', marginTop: '8px' } }, '该来源不支持站内嵌入，将在新窗口打开公开视频页')))
                   : h('div', { style: { textAlign: 'center', padding: '18px 10px' } },
                       h('div', { style: { fontSize: '34px', lineHeight: 1, color: '#2AB3A6', marginBottom: '7px' } }, '▶'),
                       h('div', { style: { fontSize: '13px', fontWeight: 700, color: '#d8f0ed' } }, '点「站内搜」找到本节教学视频'),
@@ -399,8 +418,8 @@ window.__ModuleLoader__.load({
                 h('span', { className: 'wb-prep-note', style: { fontSize: '11px' } }, '倍速与清晰度请在播放器内选择（高清优先）'),
               ),
               videosErr ? h('div', { className: 'wb-prep-note', style: { color: '#ffd28a', padding: '0 13px 8px' } }, videosErr) : null,
-              videos.length ? h('div', { className: 'wb-prep-videolist' }, videos.slice(0, 6).map((v) => h('button', { key: v.bvid, type: 'button', className: 'wb-prep-vitembtn', onClick: () => { setVideo(v); } }, '▶ ' + v.title + (v.author ? ' — ' + v.author : '')))) : (videosLoad ? h('div', { className: 'wb-prep-note', style: { padding: '0 13px 10px' } }, '正在搜索全网教学视频…') : null),
-              h('div', { className: 'wb-prep-note', style: { padding: '0 13px 12px', color: '#91b7b5' } }, '视频来自 B 站公开搜索，仅作备课参考；版权归原作者。播放已锁定在本页内，点击播放器标题/站点链接不会跳出页面；倍速、清晰度在播放器内选择。'),
+              videos.length ? h('div', { className: 'wb-prep-videolist' }, videos.slice(0, 10).map((v) => h('button', { key: v.bvid, type: 'button', className: 'wb-prep-vitembtn', onClick: () => { setVideo(v); } }, '▶ ' + (v.source ? '【' + v.source + '】' : '') + v.title + (v.author ? ' — ' + v.author : '')))) : (videosLoad ? h('div', { className: 'wb-prep-note', style: { padding: '0 13px 10px' } }, '正在搜索全网教学视频…') : null),
+              h('div', { className: 'wb-prep-note', style: { padding: '0 13px 12px', color: '#91b7b5' } }, '视频来自 B 站、必应视频等公开搜索，仅作备课参考；版权归原作者。B站结果可站内播放；其他来源点击后在新窗口打开原视频页。'),
             );
     
             const sideTabs = h('div', { className: 'wb-prep-sidetabs' },

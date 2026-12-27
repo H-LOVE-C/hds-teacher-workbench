@@ -1,0 +1,18 @@
+{
+  "books": 34,
+  "contentPages": 4989,
+  "ocrPages": 4986,
+  "addedMathSubAnchors": 27,
+  "missingPages": [
+    "英语七年级下册 p64",
+    "英语七年级下册 p79",
+    "英语七年级下册 p92 (源页403)"
+  ],
+  "generatedAt": "2026-12-27T03:43:50.872Z",
+  "chineseOcrSubAnchors": 69,
+  "daoFaOcrSubAnchors": 39,
+  "physicsOcrSubAnchors": 36,
+  "unitOpeners": 1078,
+  "historyOcrSubAnchors": 339,
+  "chemistryOcrSubAnchors": 72
+}

@@ -1,10 +1,10 @@
 {
   "name": "hds-teacher-workbench",
-  "version": "2.13.63",
+  "version": "2.13.87",
   "private": false,
   "type": "module",
   "engines": {
-    "dsh": "^0.3.0-rc.4"
+    "dsh": "^0.4.0-rc.1"
   },
   "description": "HDS教师工作台：面向教师的本地教学工作台（课程表、学生信息、成绩分析、错题库、教案与说题；需授权激活）",
   "homepage": "https://github.com/H-LOVE-C/hds-teacher-workbench#readme",
@@ -83,7 +83,7 @@
     "gradebook",
     "lesson-planning"
   ],
-  "hdsOfficialVersion": "2.13.63",
+  "hdsOfficialVersion": "2.13.87",
   "scripts": {
     "test": "node test/run-regression.mjs",
     "check": "node scripts/release-check.mjs"

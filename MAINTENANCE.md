@@ -1109,3 +1109,95 @@
 ### v2.13.63 本地预览（待批准发布）
 - 电子课本翻页实时同步课时（全学科）：useEffect 监听 bookId/bookPage/itemId，按印刷页(bookPage-pageOffset)取目录 items 中 page ≤ printed 的最大起始页课节；同页多课时保留当前选中项。自动 setItemId/setDirCh/openCh，不改 bookPage。
 - 教研卡 useEffect 依 itemId 重新取 prep/lesson；教学视频自动跟随：itemId 或 sideTab=video 时按当前课时 vq 自动 searchVideos(qNow)，用 videoSearchSeq/useRef 防旧请求回写，取消 videosLoad 早退；进入视频标签即补搜。已验证数学9上 p12→25.2 降次，p18→25.3，p26→小结；全361本页扫描 9636 次课时切换。
+
+### v2.13.64 本地预览（待批准发布）
+- 课程表提醒设置「确认」不退出：save() 在 course/save 成功、setData 后不再 await actions.reload()，改为后台 Promise（避免重载悬挂阻塞 setShowRem(false)）；确认回调收到 true 即 setShowRem(false)。后台备份显示用户点击已落盘但面板仍停留，此改动解除。
+- 新加课节 addPeriod 和格子新增课程 commitEdit 的 id 加随机后缀，避免同一毫秒多次添加时 ID 重复。
+- 小艺声音：edge_tts.Communicate 增 volume="+80%"，MediaPlayer.Volume=1.0，System.Speech fallback Volume=100。
+
+### v2.13.65 本地预览（未发布）
+- 用户反馈 v64 保存仍未退出/仍显示未保存：确认 sfs reload 后台不是唯一原因——保存成功回填 data 但 draft state 未替换。改为 setData(savedNow)+setDraft(savedNow)+draftRef=savedNow+setEdit(false)+setEditing(null)；「有未保存的修改」即刻消失并退出编辑。
+- 提醒只一次：toast XML 改 scenario="reminder" duration="long" audio silent（两处），去掉 SystemSounds.Exclamation，去重 alarm.wav PlaySync（发送路径保留1次，双路均无循环）；定时任务 psScript 开头检测 DeepSeek Harness 进程在则 exit0，避免与内置tick重复。
+- 提示声改柔和双音E5→C5低幅长衰减，wbAlarmWavBuffer 重写。语音去掉所有“叮咚！”口头前缀。
+- 小艺增响：edge-tts volume +100%，双 MediaPlayer volume1.0 同步播放（约 +6dB）。
+
+### v2.13.66 本地预览（未发布）
+- 用户要求不要重音：移除双 MediaPlayer 叠加播放（会重叠/回声），恢复单个 MediaPlayer Volume=1.0；保留 edge-tts volume=+100% 和单次柔和提示音。
+
+### v2.13.67 本地预览
+- 修正 v2.13.66 过滤 mp2 时误删单播放器的 Stop/Close 行；恢复 `$mp.Stop(); $mp.Close()`。单播放器。
+
+### v2.13.68 本地预览（未发布）
+- 学科列表完整：SUPER primary10 / junior15（道法/体育/劳动/综合实践等按要求）；WB_COMMON_SUBJECTS覆盖含别名。
+- subject_expert.py: 新增地理/生物/科学/信息科技/体育/音乐/美术/劳动/综合实践 9套专家PROFILES+ALIASES+ANSWER_CUES；16个非数学学科均有专家视角。
+- WB_SUBJECT_PRACTICE_GUIDE 扩到全学科+alias getter wbSubjectPracticeGuide；bank keys新增多学科默认choice。
+- 无模型/模型产出失败兜底 wbFallbackSubjectVariant→学科专家提分任务单（不是同类型假题），写 subject_variants.json 且保留已有部分；ensureSubjectVariants 接受 fallback 并仍产出教师版/学生版/个人练习。
+- 非数学文档改名为 学科提分专项训练-教师版.docx / 学生版；index mark/文档路径/全学科e2e同步改名。
+- wbAlarmWavBuffer更温柔A4→C5慢起音长衰减+轻回声；仍单次一个播放器。
+
+### v2.13.69 本地预览（未发布）
+- 用户仍见确认不关：改为 confirmReminder 点击先 setShowRem(false) 再 await save（校验失败重开），save 一进入即 setEdit(false)/setEditing(null) 立即退出；不等网络。
+- 头像科目标签 morality: 道德与法治→道法；defaultTeacherAvatar 兼容道法/体育/信息科技/综合实践/生物学等别名，避免选道法仍显示数学默认头像。
+
+### v2.13.70 本地预览（未发布）
+- 进度步骤名按学科化：variants/practice label 改为 analysisSubject + 提分专项训练 / + 分层练习。
+- 数学九上新增 OCR 细粒度锚点 25.2.1/25.2.2/25.2.3/25.2.4（p5/9/12/15）；同一页有多个 anchor 时优先 sub，让翻到公式法时显示公式法。
+
+### v2.13.71 本地预览（未发布）
+- 用户明确不要听力：英语 subjectVariantUnits 排除 listening/listen_fill；guide 删除教师朗读稿/听力训练；subject_practice.py 再过滤听力，旧数据也不进交付文档。
+
+### v2.13.72 本地预览（未发布）
+- 首次分析完全成功后，在开始分析旁出现「准备下一场考试分析」按钮（result.ok&&result.analysis&&!busy），点击 beginNextExamAnalysis：clearOldRun+清 files/extras/sheet/result/selExam/etc，qtLogged=false qtAsk=true 回到七天账号登录界面，滚动置顶。
+- ScoreAnalysisView subjectChoices 改为 SUBJECTS_PRIMARY.concat(SUBJECTS_JUNIOR)，完整科目下拉。
+
+### v2.13.73 本地预览（未发布）
+- 电子课本 pageTick state：每2秒setPageTick，page->lesson同步effect依赖增加pageTick，2秒实时核验；数学九上OCR细粒度锚点已在v2.13.70。
+
+### v2.13.74 本地预览（未发布）
+- 修复上一轮误把prep-toc写为仅books的历史；此版本恢复{books}结构并公开英语 Section 锚点。
+- 英语7下/8上合并旧同版OCR详细items并补unit opener；8下/9上按Unit page=1,11,..., Section A=+1, SectionB=+5, Project=+9 (OCR核实U1) 加24个细锚点+brief；全部8年级... etc.
+- pageTick 2秒核验仍保留。
+
+### v2.13.75 本地预览（未发布）
+- 校正English pageOffset：5f12/5700/4678 10→9，避免Section锚点晚一页。
+- 验证结果：7科标准初中册共34册都有锚点；英语7下8上8下9上均为32条(每单元unit+SA+SB+Project)，7上20条已到SectionA/B；官方索引无英语九下。
+
+### v2.13.76 本地预览（未发布）
+- 全34册 full OCR by Windows OCR 4→8 shards: 4986/4989 pages; 3 missing English七下64/79/92 HTTP403. OCR files test/_prep_fullocr/pages + coverage json.
+- math OCR regex adds 27 subheading anchors + briefs; prep-toc.ocrCoverage; note previous q74 bad books-only restored via v72 tar, not in current source.
+- Video search: Bing video HTML + 360 search html for youku/iqiyi etc; hard lesson-token filter, blacklist, nonembed links in client.
+
+### v2.13.77 本地预览（未发布）
+- 语文OCR uses word heights from winocr json (median h>=46) to detect subheads/poems; adds69 verified anchors & briefs (including 金色花 p30 etc). Review allowlist in test/_prep_fullocr/chinese-ocr-subheads-selected.json.
+- Video query client uses current full selItem.title + 公开课 示范课 优质课; server queries quality only; QUALITY_RE mandatory; no-grade relaxed only if lesson token exists.
+
+### v2.13.78 本地预览（未发布）
+- 道法 uses winocr heights >=63 to find box-topic titles not in official TOC; added39 after removing cover/unit junk and correcting OCR typos. Other subjects reviewed; official TOC already covers numbered lessons.
+
+### v2.13.79 本地预览（未发布）
+- Continue non-Chinese OCR: add 2 physics八上 intro anchors (奇妙的物理世界 p2, 怎样学好物理 p6) with brief; review leftover candidates, no unsafe additions.
+
+### v2.13.80 本地预览（未发布）
+- 英语8下/9上各24个 SectionA/SectionB/Project anchors retitled to real OCR question-style titles (48). Existing briefs keyed by id unaffected. History/chem reviewed but only OCR-noise candidates no safe additions.
+
+### v2.13.81 本地预览（未发布）
+- Added official chapter/unit opener anchors where missing across all toc books (1078). Low risk and helps at unit intro. (Some may be applied to all primary books too; fine.)
+
+### v2.13.82 本地预览（未发布）
+- History: 339 OCR-height subheads selected/corrected (deep page-specific). Chemistry: 30 numbered content subheadings. All from winocr height+manual allowlists.
+
+### v2.13.83 本地预览（未发布）
+- Physics: add 34 medium-height OCR subheads (allowed list) with briefs; coverage count updated. No upload.
+
+### v2.13.84 本地预览（未发布）
+- Chemistry additional 42 unnumbered content headings from OCR line-height candidates; total chem subanchors 72 (30 numbered + 42).
+
+### v2.13.85 本地预览（未发布）
+- ROOT CAUSE found: server wbPrepTocsCache never reloaded after file edits, and client only fetched prep/catalog once at mount; static prep-catalog also was old (41 vs toc 44). Hence page19 showed25.2 despite toc has25.2.3 page12.
+- Fix: mtime reload for toc/briefs/catalog caches; sync prep-catalog with toc (2 volumes); client 2s catalog poll so new volumes update on the fly. Need verify.
+
+### v2.13.86 本地预览（未发布）
+- Client残留旧文案替换; old stored WBA step labels displayed migrated; v85 actually installed at profile after pnpm add; user restarted.
+
+### v2.13.87 本地预览（未发布）
+- DSH 0.4.0-rc.1 compatibility: engines.dsh ^0.3.0-rc.4 -> ^0.4.0-rc.1. Reviewed upgrade guides 0.3.0-rc.4..0.4alpha; plugin inject only tools/systemPrompt; no removed API found.
