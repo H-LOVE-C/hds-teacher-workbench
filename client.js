@@ -4987,7 +4987,7 @@ window.__ModuleLoader__.load({
     }
 
     /* 用户提供「教师头像最终版.zip」的 20 张学科×男/女头像（压缩为 320px WebP），由后端只读白名单接口提供。 */
-    const TEACHER_AVATAR_GROUPS = [['chinese','语文'],['math','数学'],['english','英语'],['physics','物理'],['chemistry','化学'],['biology','生物'],['geography','地理'],['music','音乐'],['art','美术'],['pe','体育']];
+    const TEACHER_AVATAR_GROUPS = [['chinese','语文'],['math','数学'],['english','英语'],['physics','物理'],['chemistry','化学'],['morality','道法'],['history','历史'],['science','科学'],['it','信息科技'],['pe','体育'],['music','音乐'],['art','美术']];
     const TEACHER_AVATARS = TEACHER_AVATAR_GROUPS.flatMap(([code, subject]) => [
       { id: 'teacher-' + code + '-m', subject, gender: '男', label: subject + ' · 男老师' },
       { id: 'teacher-' + code + '-f', subject, gender: '女', label: subject + ' · 女老师' },

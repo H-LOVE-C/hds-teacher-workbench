@@ -1207,3 +1207,15 @@
 
 ### v2.13.89 本地预览（未发布）
 - HOTFIX: DSH0.4 removed Workspace.path; workspaceRoot falls back cwd->empty 测试老师. Add wbWorkspaceDir supporting env.mainDirectory(defaultEnvironmentId); use in workspaceRoot and handoff registry lookup. Real data HDS 九年数学人教 3 classes intact.
+
+### v2.13.90 本地预览（未发布）
+- client.js hard-coded TEACHER_AVATAR_GROUPS only10 although constants16; add morality/history/science/it/labor/practice so 道法头像 options show.
+
+### v2.13.91 本地预览（未发布）
+- Per user 删除地理和生物 from TEACHER_AVATAR_GROUPS client list only; other subject data untouched.
+
+### v2.13.92 本地预览（未发布）
+- Per user 删除劳动、综合实践 from TEACHER_AVATAR_GROUPS client list only; other subject data untouched.
+
+### v2.13.93 本地预览（未发布）
+- Reordered TEACHER_AVATAR_GROUPS client list: Chinese math English physics chemistry morality history science IT PE music art.
