@@ -1201,3 +1201,6 @@
 
 ### v2.13.87 本地预览（未发布）
 - DSH 0.4.0-rc.1 compatibility: engines.dsh ^0.3.0-rc.4 -> ^0.4.0-rc.1. Reviewed upgrade guides 0.3.0-rc.4..0.4alpha; plugin inject only tools/systemPrompt; no removed API found.
+
+### v2.13.88 本地预览（未发布）
+- HOTFIX: v87 signed manifest included prep-ocr-coverage.json but package.json files whitelist missed it -> installed integrity failed missing. Add file to files list; bump 2.13.88; verify tar contains all manifest entries.

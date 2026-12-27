@@ -1,6 +1,6 @@
 {
   "name": "hds-teacher-workbench",
-  "version": "2.13.87",
+  "version": "2.13.88",
   "private": false,
   "type": "module",
   "engines": {
@@ -61,7 +61,8 @@
     "client.backup.js",
     "client.styles.js",
     "client.prep.js",
-    "integrity.sig"
+    "integrity.sig",
+    "prep-ocr-coverage.json"
   ],
   "dsh": {
     "bundle": {
@@ -83,7 +84,7 @@
     "gradebook",
     "lesson-planning"
   ],
-  "hdsOfficialVersion": "2.13.87",
+  "hdsOfficialVersion": "2.13.88",
   "scripts": {
     "test": "node test/run-regression.mjs",
     "check": "node scripts/release-check.mjs"
