@@ -1482,26 +1482,40 @@ function stepOk(a) {
 
 const SHEET_JOBS = new Map();
 
+function wbWorkspaceDir(reg, w) {
+  try {
+    if (!w) return '';
+    if (typeof w.path === 'string' && w.path) return w.path;
+    const id = w.defaultEnvironmentId || (w.environment && w.environment.id);
+    const envs = reg && reg.environments;
+    if (id && envs && typeof envs.mainDirectory === 'function') { const d = envs.mainDirectory(id); if (d) return String(d); }
+    const rs = (w.environment && (w.environment.directories || w.environment.resources)) || w.resources;
+    if (Array.isArray(rs)) { for (const z of rs) { const d = typeof z === 'string' ? z : (z && z.path); if (d) return String(d); } }
+  } catch { /* 忽略 */ }
+  return '';
+}
+
 function workspaceRoot(ctx) {
   const reg = svcOf(ctx, 'workspaceRegistry');
   let listed = [];
   try { listed = (reg && typeof reg.list === 'function' ? reg.list() : []) || []; } catch { listed = []; }
   const norm = (p) => String(p || '').replace(/[\\/]+$/, '').toLowerCase();
-  const known = (p) => !listed.length || listed.some((w) => w && norm(w.path) === norm(p));
+  const dirOf = (w) => wbWorkspaceDir(reg, w);
+  const known = (p) => !listed.length || listed.some((w) => norm(dirOf(w)) === norm(p));
   try {
     const sc = svcOf(ctx, 'sessionController');
     const cur = sc && typeof sc.current === 'function' ? sc.current() : undefined;
     const wid = cur && (cur.workspaceId || (cur.workspace && cur.workspace.id));
     if (wid && reg && typeof reg.get === 'function') {
       const w = reg.get(wid);
-      if (w && w.path && known(w.path)) return w.path;
+      const wp = dirOf(w); if (wp && known(wp)) return wp;
     }
-    const p = cur && (cur.workspacePath || (cur.workspace && cur.workspace.path));
+    const p = cur && (cur.workspacePath || (cur.workspace && cur.workspace.path) || cur.cwd);
     if (p && known(p)) return p;
   } catch { /* 下一个 */ }
   try {
-    const hit = listed.find((w) => w && w.path);
-    if (hit) return hit.path;
+    const hit = listed.find((w) => dirOf(w));
+    if (hit) return dirOf(hit);
   } catch { /* 忽略 */ }
   return process.cwd();
 }
@@ -4454,8 +4468,8 @@ async function handoff(ctx, promptText, cwd) {
         const reg = svcOf(ctx, 'workspaceRegistry');
         const list = (reg && typeof reg.list === 'function') ? reg.list() : [];
         const lp = String(cwd).toLowerCase();
-        const hit = list.find((w) => String((w && w.path) || '').toLowerCase() === lp);
-        if (hit && hit.id) await tryCreate({ workspaceId: hit.id }, 'workspaceId');
+        const hit = list.find((w) => String(wbWorkspaceDir(reg, w) || '').toLowerCase() === lp);
+        if (hit && (hit.id || hit.workspaceId)) await tryCreate({ workspaceId: hit.id || hit.workspaceId }, 'workspaceId');
         else errs.push('workspaceRegistry: 没找到工作区 ' + cwd);
       } catch (e) { errs.push('registry: ' + String((e && e.message) || e).slice(0, 100)); }
     }

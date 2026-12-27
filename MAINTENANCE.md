@@ -1204,3 +1204,6 @@
 
 ### v2.13.88 本地预览（未发布）
 - HOTFIX: v87 signed manifest included prep-ocr-coverage.json but package.json files whitelist missed it -> installed integrity failed missing. Add file to files list; bump 2.13.88; verify tar contains all manifest entries.
+
+### v2.13.89 本地预览（未发布）
+- HOTFIX: DSH0.4 removed Workspace.path; workspaceRoot falls back cwd->empty 测试老师. Add wbWorkspaceDir supporting env.mainDirectory(defaultEnvironmentId); use in workspaceRoot and handoff registry lookup. Real data HDS 九年数学人教 3 classes intact.
