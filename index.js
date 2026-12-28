@@ -4578,6 +4578,38 @@ async function handoff(ctx, promptText, cwd) {
   return { ok: true, sessionId, usedCwd: used };
 }
 
+/* 自动把 DSH 已配置的 DeepSeek API Key 同步到教案工坊使用的 settings.ai.key（不写日志、不回显明文）。 */
+async function wbAutoProvisionAiKey(ctx, rootDir) {
+  if (!rootDir) return { ok: false, reason: '没有工作区' };
+  try {
+    const { data } = readData(rootDir);
+    const cur = (data.settings && data.settings.ai) || {};
+    if (cur.key && String(cur.key).trim()) return { ok: true, already: true };
+    const da = svcOf(ctx, 'deepseekAuth');
+    if (!da || typeof da.authorize !== 'function') return { ok: false, reason: 'DSH 没有提供 DeepSeek 密钥服务' };
+    const base = 'https://api.deepseek.com';
+    const auth = await da.authorize({
+      consumer: 'my-workbench',
+      accepts: ['api-key'],
+      billing: 'api-key',
+      destination: { url: base + '/chat/completions' },
+      connections: { 'api-key': { baseURL: base, reference: 'DEEPSEEK_API_KEY' } },
+      apiKeyHeaders: ['authorization'],
+    });
+    const h = auth && auth.headers && auth.headers.authorization;
+    let key = typeof h === 'string' ? h.replace(/^Bearer\s+/i, '').trim() : '';
+    if (!key) return { ok: false, reason: 'DSH 还没有可用的 DeepSeek API Key' };
+    data.settings = data.settings || {};
+    const nextAi = Object.assign({ baseUrl: base, key: '', model: 'deepseek-chat' }, data.settings.ai || {});
+    nextAi.key = key;
+    if (!nextAi.baseUrl) nextAi.baseUrl = base;
+    if (!nextAi.model) nextAi.model = 'deepseek-chat';
+    data.settings.ai = nextAi;
+    writeData(rootDir, data);
+    return { ok: true, saved: true };
+  } catch (e) { return { ok: false, reason: String((e && e.message) || e).slice(0, 160) }; }
+}
+
 /* ============================ 插件主体 ============================ */
 export function apply(ctx) {
   const log = (m) => { try { ctx.logger?.info?.('my-workbench: ' + m); } catch { /* 忽略 */ } };
@@ -4843,6 +4875,8 @@ export function apply(ctx) {
   /* 启动即把旧版明文 data.json 与课程表迁移为 AES-256-GCM 密文（迁移前做加密回读校验；只留加密副本）。 */
   try { const mv0 = wbMigrateVaultFiles(root()); if (mv0.length) log('已启用静态加密：' + mv0.join('、')); } catch (e) { log('静态加密初始化失败：' + String((e && e.message) || e)); }
   try { const hm0 = wbHardenLegacyStudentFiles(root()); if (hm0) log('已加密学生信息导入原表：' + hm0 + ' 个'); } catch { /* 忽略 */ }
+  /* 启动后自动同步 DSH 已配置的 DeepSeek API Key，供教案工坊等旧 AI Key 通道使用；不阻塞、不弹窗。 */
+  try { setTimeout(() => { wbAutoProvisionAiKey(ctx, root()).then((ar) => { if (ar && ar.saved) log('已自动配置教案 AI Key（来源：DSH 已配置的 DeepSeek API Key）'); }).catch(() => {}); }, 1500); } catch { /* 忽略 */ }
 
   /* ---------- 路由 ---------- */
   const registerRoutes = () => {
@@ -6739,15 +6773,18 @@ open(sys.argv[2], 'w', encoding='utf-8').write(json.dumps(out, ensure_ascii=Fals
       const b = await readJson(req);
       const tplRaw = String(b.tpl || '');
       const ppt = String(b.ppt || '');
-      let tpl = (tplRaw && existsSync(tplRaw)) ? tplRaw : '';
-      if (!tpl) {
-        try { tpl = await wbEnsureLessonTemplate(root()); }
-        catch (e) { json(res, 200, { ok: false, reason: '内置教案模板尚未下载成功：' + String((e && e.message) || e).slice(0, 120) }); return; }
-      }
+      const tpl = (tplRaw && existsSync(tplRaw))
+        ? tplRaw
+        : join(WB_PLUGIN_DIR, 'lesson-template.docx');
       if (!tpl || !existsSync(tpl)) { json(res, 200, { ok: false, reason: '找不到教案模板（内置模板缺失）' }); return; }
       if (!ppt || !existsSync(ppt)) { json(res, 200, { ok: false, reason: '还没上传课件 PPT' }); return; }
-      const { data } = readData(root());
-      const ai = (data.settings && data.settings.ai) || {};
+      let { data } = readData(root());
+      let ai = (data.settings && data.settings.ai) || {};
+      if (!ai.key) {
+        /* 新用户不需要手填：自动从 DSH 已配置的 DeepSeek API Key 同步。 */
+        try { await wbAutoProvisionAiKey(ctx, root()); } catch { /* 忽略 */ }
+        try { data = readData(root()).data; ai = (data.settings && data.settings.ai) || ai; } catch { /* 忽略 */ }
+      }
       if (!ai.key) { json(res, 200, { ok: false, reason: '还没配置 AI Key' }); return; }
       const work = join(root(), 'teaching', 'my-workbench', 'lessons', String(Date.now()));
       mkdirSync(work, { recursive: true });

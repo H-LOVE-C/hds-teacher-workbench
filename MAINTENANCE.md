@@ -1226,3 +1226,26 @@
 - Dependency installs mirror-first (Tsinghua), hard timeouts, prefer-binary and official fallback.
 - Timetable OCR/client accept . and full-width dot times; repair missing leading 1 (1.50-14.30 -> 13:50-14:30); parse compact classes 九一/九二/九四/九二班会/九二晚训; preserve the subject 班会.
 - Verified with real isolated embeddable Python: fresh install, pip self-heal after deleting pip and resetting ._pth, sibling/pylibs imports, and all nine runtime packages installed. Tests: timetable-dot-time-fixes + timetable-import-fixes + period-edit + a11y pass; memo after re-sign.
+
+### v2.13.95 修复教案工坊 AI Key 误拦截（本地预览）
+- Added wbLessonFillWithModel: prefer wbVariantDirectRoute(ctx) / wbStreamVariantText via DSH current model, fallback to settings.ai key only if DSH route missing. Lesson AI-fill route no longer returns 还没配置 AI Key when DSH model is selected.
+- New regression test lesson-workshop-model.mjs: DSH no-key generation (no external fetch), legacy key fallback, no-model guidance, route static gate removal.
+
+### v2.13.96 修复 DSH0.4 模型调用 TRANSPORT（本地预览）
+- Root cause: DSH 0.4 DeepSeek provider calls replaceOffloadedImages(content) -> content.entries(); wbStreamVariantText passed messages:[{role:user,content:<string>}], causing TypeError wrapped by provider as DeepSeek Messages transport failed / TRANSPORT. Not network.
+- Fix: normalize content to [{type:text,text}] blocks in wbStreamVariantText. Applies to lesson workshop, shuoti, variants, prep and all DSH direct model calls. Legacy OpenAI-compatible API-key path still uses string messages (valid there).
+- Regression lesson-workshop-model now uses strict DSH0.4-like mock rejecting string content and passes without AI key.
+
+### v2.13.97 修复教案工坊长时间卡住（本地预览）
+- wbStreamVariantText now uses ctx.llm.prepareCall bound stream and includes a sessionId attribution, matching DSH0.4 session-title/auxiliary requests. Lesson call no longer forces low reasoning.
+- wbShuotiAskModel accepts bounded attempts/timeout; wbLessonFillWithModel restores legacy AI-key path first, then DSH model with 20s single attempt.
+- Lesson ai-fill on AI failure/timeout runs PPTX_DRAFT_PY and fills template locally with draft fields, returning warning; client shows warning. No indefinite 生成中.
+- Tests updated for prepareCall/sessionId strict mock.
+
+### v2.13.98 教案工坊使用 v2.4.2 代码（本地）
+- Restored all 134 runtime files from the published v2.13.94 package, then replaced only the five /api/lesson/* routes with the exact v2.4.2 source block. LessonView was already byte-identical to v2.4.2; lesson Python scripts are also identical. All other features remain v2.13.94.
+- Lesson AI fill keeps v2.4.2 direct AI-key call and its original no-key message.
+
+### v2.13.99 自动同步 DSH 的 DeepSeek API Key（本地）
+- Added wbAutoProvisionAiKey(ctx, rootDir): reads existing settings.ai.key; if empty, calls ctx.deepseekAuth.authorize({accepts:["api-key"], billing:"api-key", connections:{"api-key":{baseURL:"https://api.deepseek.com",reference:"DEEPSEEK_API_KEY"}}, apiKeyHeaders:["authorization"]}), extracts Bearer key and writes encrypted data via writeData. No key logging/UI echo.
+- Calls at startup (after vault migration, 1.5s timer) and lazily at top of v2.4.2 lesson ai-fill route when ai.key is empty. Rest of lesson code remains v2.4.2; other features remain v2.13.94.
