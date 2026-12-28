@@ -2429,10 +2429,10 @@ window.__ModuleLoader__.load({
         const bodyEntries = rows.slice(hd.index + 1).map((r, off) => ({ r, line: hd.index + 2 + off })).filter((x) => x.r && x.r.some((c) => String(c == null ? '' : c).trim()));
         const body = bodyEntries.map((x) => x.r);
         if (!body.length) return { ok: false, error: '找到表头了，但下面没有课程行' };
-        const timeRx = /(\d{1,2})\s*[:：]\s*(\d{2})\s*[–—−~～一至到-]+\s*(\d{1,2})\s*[:：]\s*(\d{2})/;
+        const timeRx = /(\d{1,2})\s*[:：.．]\s*(\d{2})\s*[–—−~～一至到-]+\s*(\d{1,2})\s*[:：.．]\s*(\d{2})/;
         const readTime = (s) => {
           const tm = timeRx.exec(s);
-          if (tm) { const h1 = Number(tm[1]), m1 = Number(tm[2]), h2 = Number(tm[3]), m2 = Number(tm[4]); if (h1 > 23 || h2 > 23 || m1 > 59 || m2 > 59) return [-1, -1]; return [h1 * 60 + m1, h2 * 60 + m2]; }
+          if (tm) { let h1 = Number(tm[1]), m1 = Number(tm[2]), h2 = Number(tm[3]), m2 = Number(tm[4]); if (h1 > 23 || h2 > 23 || m1 > 59 || m2 > 59) return [-1, -1]; let a0 = h1 * 60 + m1, b0 = h2 * 60 + m2; if (b0 - a0 > 360 && a0 < 7 * 60 && b0 >= 12 * 60) a0 += 720; return [a0, b0]; }
           const ts = String(s || '').match(/(?:[01]?\d|2[0-3])\s*[:：]\s*[0-5]\d/g) || [];
           if (ts.length >= 2) { const p0 = ts[0].split(/[:：]/).map(Number), p1 = ts[1].split(/[:：]/).map(Number); return [p0[0] * 60 + p0[1], p1[0] * 60 + p1[1]]; }
           return [-1, -1];
@@ -2488,11 +2488,11 @@ window.__ModuleLoader__.load({
         if (!bodyRows.length) { setMsg('找到表头了，但下面没有课程行；请检查识别结果'); return; }
         let importCount = 0;
         bodyRows.forEach((r0) => cols.forEach((col) => { if (String(r0[col.j] == null ? '' : r0[col.j]).trim()) importCount += 1; }));
-        const timeRx = /(\d{1,2})\s*[:：]\s*(\d{2})\s*[–—−~～一至到-]+\s*(\d{1,2})\s*[:：]\s*(\d{2})/;
+        const timeRx = /(\d{1,2})\s*[:：.．]\s*(\d{2})\s*[–—−~～一至到-]+\s*(\d{1,2})\s*[:：.．]\s*(\d{2})/;
         /* OCR/手输常见：早读 08:00-07:50（起止颠倒）、8:00--8:40（多横线）、两个时间之间没有横线。统一整理成分钟数。 */
         const readRange = (s) => {
           const tm = timeRx.exec(s);
-          if (tm) { const h1 = Number(tm[1]), m1 = Number(tm[2]), h2 = Number(tm[3]), m2 = Number(tm[4]); if (h1 > 23 || h2 > 23 || m1 > 59 || m2 > 59) return [-1, -1]; return [h1 * 60 + m1, h2 * 60 + m2]; }
+          if (tm) { let h1 = Number(tm[1]), m1 = Number(tm[2]), h2 = Number(tm[3]), m2 = Number(tm[4]); if (h1 > 23 || h2 > 23 || m1 > 59 || m2 > 59) return [-1, -1]; let a0 = h1 * 60 + m1, b0 = h2 * 60 + m2; if (b0 - a0 > 360 && a0 < 7 * 60 && b0 >= 12 * 60) a0 += 720; return [a0, b0]; }
           const ts = String(s || '').match(/(?:[01]?\d|2[0-3])\s*[:：]\s*[0-5]\d/g) || [];
           if (ts.length >= 2) { const p0 = ts[0].split(/[:：]/).map(Number); const p1 = ts[1].split(/[:：]/).map(Number); return [p0[0] * 60 + p0[1], p1[0] * 60 + p1[1]]; }
           return [-1, -1];
@@ -2576,7 +2576,7 @@ window.__ModuleLoader__.load({
               const flat = v.normalize('NFKC').replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
               const cls = canonCls('', flat);
               let subj = '';
-              if (cls) subj = flat.replace(/(?:初[一二三]|高[一二三]|[一二三四五六七八九]|\d{1,2})\s*年?\s*级?\s*[（(]?\s*(?:\d{1,2}|[一二三四五六七八九十]{1,3})\s*[)）]?\s*班?/g, '').replace(/[（）()]/g, '').replace(/\s+/g, ' ').trim();
+              if (cls) subj = flat.replace(/(?:初[一二三]|高[一二三]|[一二三四五六七八九]|\d{1,2})\s*年?\s*级?\s*[（(]?\s*(?:\d{1,2}|[一二三四五六七八九十]{1,3})\s*[)）]?\s*(?:班(?!会|队|主|课|团|委|长|费|级|活|务|规))?/g, '').replace(/[（）()]/g, '').replace(/^[\s\-—：:·、,，]+/, '').replace(/\s+/g, ' ').trim();
               if (cls && subj) { const kn = normCls(cls); if (normCls(subj) === kn) subj = ''; }
               const nm = cls || flat;
               courses.push({ id: 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), weekday: col.w, periodStartId: p0.id, periodEndId: p0.id, className: nm, subject: subj || (cls ? USER_SUBJ : ''), color: colorFor(nm), note: '', remindMinutes: 10, remind: true });
@@ -5167,6 +5167,8 @@ window.__ModuleLoader__.load({
       if (m) no = wbNumToken(m[1]);
       if (!no) { m = /(\d{1,2}|[一二三四五六七八九十]{1,3})班/.exec(s); if (m) no = wbNumToken(m[1]); }
       if (!no) { m = /(\d{1,2})$/.exec(s); if (m) no = String(Number(m[1])); }
+      /* 课表常用简称：九四=九(4)班、九二班会=九(2)班班会、九二晚训=九(2)班晚训 */
+      if (!no) { const rest = s.replace(/^(?:初[一二三]|高[一二三]|[一二三四五六七八九]|\d{1,2})年?级?/, ''); const cm = /^[（(]?([一二三四五六七八九十]{1,3})[)）]?/.exec(rest); if (cm) no = wbNumToken(cm[1]); }
       return { grade, no };
     }
     function gradeFullName(g) {

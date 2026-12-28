@@ -1219,3 +1219,10 @@
 
 ### v2.13.93 本地预览（未发布）
 - Reordered TEACHER_AVATAR_GROUPS client list: Chinese math English physics chemistry morality history science IT PE music art.
+
+### v2.13.94 修复新用户便携 Python/pip 与课表识别（本地预览）
+- Portable Python: patch _pth on every start; even when probe.ok=true but pip missing, call wbEnsurePortablePython before installing. Pip wheel from PyPI/Tsinghua (mirror + tar/PowerShell fallback); continue across candidates that lack pip.
+- All .py script launches wrapped by wbPyScriptArgs to add script dir, workspace pylibs and skill scripts; runtime probe adds pylibs. Fixes No module named pip and sibling import (color_bands).
+- Dependency installs mirror-first (Tsinghua), hard timeouts, prefer-binary and official fallback.
+- Timetable OCR/client accept . and full-width dot times; repair missing leading 1 (1.50-14.30 -> 13:50-14:30); parse compact classes 九一/九二/九四/九二班会/九二晚训; preserve the subject 班会.
+- Verified with real isolated embeddable Python: fresh install, pip self-heal after deleting pip and resetting ._pth, sibling/pylibs imports, and all nine runtime packages installed. Tests: timetable-dot-time-fixes + timetable-import-fixes + period-edit + a11y pass; memo after re-sign.

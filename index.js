@@ -3044,6 +3044,26 @@ function pythonCandidates() {
   return out.filter(Boolean);
 }
 
+/* 便携 Python 的 ._pth 会固定 sys.path：不自动加入脚本目录，也常忽略 PYTHONPATH。
+   所以执行 .py 文件时用 runpy 启动，并在进程内显式补 脚本目录 + 工作区 pylibs + 技能脚本目录，保证同目录 import 和已装依赖都能找到。 */
+function wbPyScriptArgs(args, cwd) {
+  try {
+    const a = Array.isArray(args) ? args.slice() : [];
+    const first = String(a[0] || '');
+    if (!first || first[0] === '-' || !/\.py$/i.test(first) || !existsSync(first)) return a;
+    const cand = [dirname(first)];
+    try { cand.push(join(WB_PLUGIN_DIR, 'assets', 'skills', 'junior-math-score-diagnosis', 'scripts')); } catch { /* 忽略 */ }
+    try { if (WB_ROOT) cand.push(join(WB_ROOT, 'pylibs')); } catch { /* 忽略 */ }
+    try { if (cwd) cand.push(findPylibs(cwd), join(cwd, 'pylibs')); } catch { /* 忽略 */ }
+    try { cand.push(join(process.cwd(), 'pylibs')); } catch { /* 忽略 */ }
+    const seen = new Set(); const paths = [];
+    for (const x of cand) { const z = String(x || ''); if (!z || seen.has(z.toLowerCase())) continue; seen.add(z.toLowerCase()); paths.push(z); }
+    const sep = process.platform === 'win32' ? ';' : ':';
+    const boot = 'import sys,os,runpy; extra=sys.argv[1].split(os.pathsep); sys.path[0:0]=[p for p in extra if p]; scr=sys.argv[2]; sys.path.insert(0,os.path.dirname(os.path.abspath(scr))); sys.argv=sys.argv[2:]; runpy.run_path(scr, run_name="__main__")';
+    return ['-c', boot, paths.join(sep), ...a];
+  } catch { return args; }
+}
+
 function workbookToJson(filePath, workDir) {
   const py = join(workDir, 'sheet2json.py');
   writeFileSync(py, SHEET2JSON_PY, 'utf8');
@@ -3053,7 +3073,7 @@ function workbookToJson(filePath, workDir) {
       if (!existsSync(bin) && bin.indexOf('python') === 0) {
         execFileSync(bin, ['-c', 'import sys'], { stdio: 'ignore', timeout: 8000 });
       }
-      execFileSync(bin, [py, filePath, out], { stdio: 'ignore', timeout: 30000 });
+      execFileSync(bin, wbPyScriptArgs([py, filePath, out], workDir), { stdio: 'ignore', timeout: 30000 });
       if (existsSync(out)) return JSON.parse(readFileSync(out, 'utf8'));
     } catch { /* 换下一个解释器 */ }
   }
@@ -3071,7 +3091,7 @@ function winOCRImage(filePath, workDir) {
     try {
       const prep = join(workDir, 'winocr-prep.py'); writeFileSync(prep, WINOCR_PREP_PY, 'utf8');
       const enhanced = join(workDir, 'winocr-' + basename(filePath).replace(/[^\w.\-]/g, '_') + '.png');
-      for (const bin of pythonCandidates()) { try { execFileSync(bin, [prep, filePath, enhanced], { stdio: 'ignore', timeout: 20000, windowsHide: true }); if (existsSync(enhanced)) { imgPath = enhanced; break; } } catch { /* 试下一个解释器；失败则 OCR 原图 */ } }
+      for (const bin of pythonCandidates()) { try { execFileSync(bin, wbPyScriptArgs([prep, filePath, enhanced], workDir), { stdio: 'ignore', timeout: 20000, windowsHide: true }); if (existsSync(enhanced)) { imgPath = enhanced; break; } } catch { /* 试下一个解释器；失败则 OCR 原图 */ } }
     } catch { /* 图片增强失败则用原图 */ }
     const out = join(workDir, 'winocr-' + basename(filePath).replace(/[^\w.\-]/g, '_') + '.json');
     try { rmSync(out, { force: true }); } catch { /* 忽略 */ }
@@ -3154,7 +3174,8 @@ function ocrTableRowsFromWords(ocr) {
   const leftEdge = hdr[0].w.x - 12;
   const gap = centers.length > 1 ? Math.abs(centers[1] - centers[0]) : 200;
   const hdrSet = new Set(hdr.map((z) => z.w));
-  const T_RE = /(\d{1,2})\s*[:：]\s*(\d{2})\s*[~～—–—−一至到-]+\s*(\d{1,2})\s*[:：]\s*(\d{2})/;
+  /* 学校课表常见 7.00-7.50（英文句点时间），兼容 : ： . ． 四种分隔。 */
+  const T_RE = /(\d{1,2})\s*[:：.．]\s*(\d{2})\s*[~～—–—−一至到-]+\s*(\d{1,2})\s*[:：.．]\s*(\d{2})/;
   const left = W.filter((w0) => w0.x < leftEdge && w0.y > hy + 30 && w0.y < hy + 4096).sort((a, b) => (a.y + a.h / 2) - (b.y + b.h / 2));
   let anchors = left.filter((w0) => T_RE.test(w0.t)).map((w0) => ({ line: w0, y: w0.y, yc: w0.y + w0.h / 2 }));
   anchors.sort((a, b) => a.y - b.y);
@@ -3168,7 +3189,7 @@ function ocrTableRowsFromWords(ocr) {
     if (!label) { const nm = /(?:第)?([0-9一二三四五六七八九十]{1,3})节/.exec(tx); if (nm) { const nv = wbNumToken(nm[1]); if (nv) label = '第' + nv + '节'; } }
     const sec = /上午/.test(tx) ? '上午' : (/下午/.test(tx) ? '下午' : (/晚上|晚自习|晚修/.test(tx) ? '晚上' : ''));
     const m = T_RE.exec(a.line.t); let tm = a.line.t;
-    if (m) { let st0 = Number(m[1]) * 60 + Number(m[2]); let en0 = Number(m[3]) * 60 + Number(m[4]); if (en0 < st0 && st0 - en0 <= 240) { const sw0 = st0; st0 = en0; en0 = sw0; } tm = String(Math.floor(st0 / 60)).padStart(2, '0') + ':' + String(st0 % 60).padStart(2, '0') + '~' + String(Math.floor(en0 / 60)).padStart(2, '0') + ':' + String(en0 % 60).padStart(2, '0'); }
+    if (m) { let st0 = Number(m[1]) * 60 + Number(m[2]); let en0 = Number(m[3]) * 60 + Number(m[4]); if (en0 < st0 && st0 - en0 <= 240) { const sw0 = st0; st0 = en0; en0 = sw0; } /* OCR 丢前导1：1.50-14.30 实际是 13:50-14:30 */ if (en0 - st0 > 360 && st0 < 7 * 60 && en0 >= 12 * 60) st0 += 720; tm = String(Math.floor(st0 / 60)).padStart(2, '0') + ':' + String(st0 % 60).padStart(2, '0') + '~' + String(Math.floor(en0 / 60)).padStart(2, '0') + ':' + String(en0 % 60).padStart(2, '0'); }
     return [sec, label, tm].filter(Boolean).join(' ');
   };
   const rows = [['节次/时间'].concat(hdr.map((z) => '周' + '一二三四五六日'[z.wd - 1]))];
@@ -3225,11 +3246,13 @@ function ensureRapidOcrLibs(rootDir, workDir) {
     if (libDir && existsSync(join(libDir, 'rapidocr_onnxruntime')) && existsSync(join(libDir, 'fitz'))) { wbOcrLibsTried[key] = true; return true; }
     const target = (libDir && existsSync(libDir)) ? libDir : join(rootDir, 'pylibs');
     try { mkdirSync(target, { recursive: true }); } catch (e0) { wbOcrLibsError = '无法创建工作区 pylibs 目录'; return false; }
-    for (const bin of pythonCandidates()) {
-      try {
-        execFileSync(bin, ['-m', 'pip', 'install', '--disable-pip-version-check', '--no-input', '--no-warn-script-location', '--timeout', '30', '--retries', '1', '--target', target, 'rapidocr_onnxruntime', 'PyMuPDF'], { stdio: ['ignore', 'ignore', 'ignore'], timeout: 300000, windowsHide: true });
-        if (existsSync(join(target, 'rapidocr_onnxruntime')) && existsSync(join(target, 'fitz'))) { wbOcrLibsTried[key] = true; return true; }
-      } catch { /* 换下一个 Python；离线时直接交给 Windows OCR 兜底 */ }
+    for (const tr of WB_PIP_TRIES) {
+      for (const bin of pythonCandidates()) {
+        try {
+          execFileSync(bin, ['-m', 'pip', 'install', '--disable-pip-version-check', '--no-input', '--no-warn-script-location', '--timeout', '20', '--retries', '1', '--prefer-binary', '--target', target].concat(tr.args, ['rapidocr_onnxruntime', 'PyMuPDF']), { stdio: ['ignore', 'ignore', 'ignore'], timeout: 180000, windowsHide: true });
+          if (existsSync(join(target, 'rapidocr_onnxruntime')) && existsSync(join(target, 'fitz'))) { wbOcrLibsTried[key] = true; return true; }
+        } catch { /* 换下一个 Python 或镜像；离线时直接交给 Windows OCR 兜底 */ }
+      }
     }
     wbOcrLibsError = '自动安装 OCR/PDF 依赖失败（请检查网络，或稍后重新生成补弱练习重试）';
   } catch (e1) { wbOcrLibsError = String((e1 && e1.message) || e1).slice(0, 120); }
@@ -3311,7 +3334,7 @@ function ocrImage(filePath, workDir) {
   if (libDir) env.PYTHONPATH = [libDir, env.PYTHONPATH || ''].filter(Boolean).join(';');
   for (const bin of pythonCandidates()) {
     try {
-      execFileSync(bin, [py, winPath, out, workDir.replace(/\//g, '\\')], { stdio: ['ignore', 'pipe', 'pipe'], timeout: 120000, env });
+      execFileSync(bin, wbPyScriptArgs([py, winPath, out, workDir.replace(/\//g, '\\')], workDir), { stdio: ['ignore', 'pipe', 'pipe'], timeout: 120000, env });
       if (existsSync(out)) {
         const j = JSON.parse(readFileSync(out, 'utf8'));
         if (j && j.ok && j.text) return j;
@@ -3409,7 +3432,7 @@ function wbSpawnAsync(bin, args, opts) {
 async function wbRunPyAsync(args, cwd, timeout) {
   let last = '找不到 python';
   for (const bin of pythonCandidates()) {
-    let r = await wbSpawnAsync(bin, args, { cwd, timeout: timeout || 280000, env: wbAsyncPyEnv(cwd) });
+    let r = await wbSpawnAsync(bin, wbPyScriptArgs(args, cwd), { cwd, timeout: timeout || 280000, env: wbAsyncPyEnv(cwd) });
     if (r.ok) return r;
     last = r.out || last;
     if (!r.notFound) return r;
@@ -3472,7 +3495,9 @@ function wbRuntimeSave(rootDir) {
 }
 async function wbRuntimeProbe(rootDir, modules) {
   const mods = Array.from(new Set((modules || []).map(String).filter(Boolean)));
-  const code = 'import importlib.util as u, json; mods=' + JSON.stringify(mods) + "; print(json.dumps({'m': {m: bool(u.find_spec(m)) for m in mods}}))";
+  const pyLibs = join(rootDir, 'pylibs');
+  /* 便携 Python 的 ._pth 忽略 PYTHONPATH：探测进程也必须自己把工作区 pylibs 加进 sys.path，否则装完始终探测不到。 */
+  const code = 'import sys, importlib.util as u, json; sys.path.insert(0, ' + JSON.stringify(pyLibs) + '); mods=' + JSON.stringify(mods) + "; print(json.dumps({'m': {m: bool(u.find_spec(m)) for m in mods}}))";
   let last = '';
   for (const bin of pythonCandidates()) {
     let r = null;
@@ -3486,17 +3511,30 @@ async function wbRuntimeProbe(rootDir, modules) {
   }
   return { ok: false, python: '', missing: mods.slice(), out: last };
 }
+/* 判断某个 Python 解释器是否真的带 pip；便携版仅解压出 exe、没有 pip 时，单看 Python 能运行会漏修。 */
+async function wbPythonPipReady(bin, cwd) {
+  if (!bin) return false;
+  const wd = cwd || WB_ROOT || process.cwd();
+  try { const r = await wbSpawnAsync(bin, ['-m', 'pip', '--version'], { cwd: wd, env: wbAsyncPyEnv(wd), timeout: 20000 }); return !!(r && r.ok); } catch { return false; }
+}
+const WB_PIP_TRIES = [
+  /* 国内网络经常直连 pypi.org/simple 卡住；先走清华镜像，直接成功时不必等官方源。 */
+  { tag: '清华镜像', args: ['-i', 'https://pypi.tuna.tsinghua.edu.cn/simple', '--trusted-host', 'pypi.tuna.tsinghua.edu.cn'] },
+  { tag: '官方源', args: [] },
+];
 async function wbRuntimePipInstall(rootDir, spec, target) {
   let last = '';
-  const tries = [ { tag: '默认源', args: [] }, { tag: '清华镜像', args: ['-i', 'https://pypi.tuna.tsinghua.edu.cn/simple', '--trusted-host', 'pypi.tuna.tsinghua.edu.cn'] } ];
-  for (const tr of tries) {
+  for (const tr of WB_PIP_TRIES) {
     for (const bin of pythonCandidates()) {
-      const args = ['-m', 'pip', 'install', '--disable-pip-version-check', '--no-input', '--no-warn-script-location', '--timeout', '30', '--retries', '2', '--target', target].concat(tr.args, [spec]);
+      const args = ['-m', 'pip', 'install', '--disable-pip-version-check', '--no-input', '--no-warn-script-location', '--timeout', '20', '--retries', '1', '--prefer-binary', '--target', target].concat(tr.args, [spec]);
       let r = null;
-      try { r = await wbSpawnAsync(bin, args, { cwd: rootDir, env: wbAsyncPyEnv(rootDir), timeout: 300000 }); } catch (e) { last = String((e && e.message) || e); continue; }
+      try { r = await wbSpawnAsync(bin, args, { cwd: rootDir, env: wbAsyncPyEnv(rootDir), timeout: 180000 }); } catch (e) { last = String((e && e.message) || e); continue; }
       if (r.ok) return { ok: true, python: bin, route: tr.tag };
       if (r.notFound) continue;
-      last = String(r.out || '').slice(-500); break;
+      const pipOut = String(r.out || ''); last = pipOut.slice(-500);
+      /* 这个解释器没有 pip 不代表别的候选也没有（如系统 Python 缺 pip、便携 Python 已补齐）：继续试下一个。 */
+      if (/No module named pip/i.test(pipOut)) continue;
+      break;
     }
   }
   return { ok: false, out: last || '找不到可用的 Python/pip' };
@@ -3504,7 +3542,6 @@ async function wbRuntimePipInstall(rootDir, spec, target) {
 async function wbEnsurePortablePython(rootDir) {
   const pyDir = join(rootDir, 'runtime', 'python');
   const pyExe = join(pyDir, 'python.exe');
-  if (existsSync(pyExe)) return { ok: true, python: pyExe };
   const clean = async (u) => {
     const r = await fetch(u, { headers: { 'user-agent': 'my-workbench/' + PLUGIN_VERSION }, signal: AbortSignal.timeout(180000) });
     if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -3513,33 +3550,67 @@ async function wbEnsurePortablePython(rootDir) {
     return buf;
   };
   try {
-    mkdirSync(pyDir, { recursive: true });
-    const zf = join(pyDir, 'python-embed.zip');
-    const zip = await clean('https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip'); if (zip.length < 5000000) return { ok: false, reason: 'Python 下载内容过小' };
-    writeFileSync(zf, zip);
-    let ex = null;
-    try { ex = execFileSync('tar.exe', ['-xf', zf, '-C', pyDir], { stdio: 'ignore', timeout: 120000 }); } catch { ex = null; }
     if (!existsSync(pyExe)) {
-      try { execFileSync('powershell.exe', ['-NoProfile', '-Command', "Expand-Archive -LiteralPath '" + zf.replace(/'/g, "''") + "' -DestinationPath '" + pyDir.replace(/'/g, "''") + "' -Force"], { stdio: 'ignore', timeout: 180000 }); } catch { /* 下面检查 */ }
+      mkdirSync(pyDir, { recursive: true });
+      const zf = join(pyDir, 'python-embed.zip');
+      const zip = await clean('https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip'); if (zip.length < 5000000) return { ok: false, reason: 'Python 下载内容过小' };
+      writeFileSync(zf, zip);
+      try { execFileSync('tar.exe', ['-xf', zf, '-C', pyDir], { stdio: 'ignore', timeout: 120000 }); } catch { /* 用 PowerShell 兜底 */ }
+      if (!existsSync(pyExe)) {
+        try { execFileSync('powershell.exe', ['-NoProfile', '-Command', "Expand-Archive -LiteralPath '" + zf.replace(/'/g, "''") + "' -DestinationPath '" + pyDir.replace(/'/g, "''") + "' -Force"], { stdio: 'ignore', timeout: 180000 }); } catch { /* 下面检查 */ }
+      }
+      if (!existsSync(pyExe)) return { ok: false, reason: 'Python 下载包解压失败' };
+      try { rmSync(zf, { force: true }); } catch { /* 忽略 */ }
     }
-    if (!existsSync(pyExe)) return { ok: false, reason: 'Python 下载包解压失败' };
+    /* 每次启动都修一次 ._pth：半途下载/旧版本可能没有 import site 与 Lib\site-packages；并补工作区 pylibs 与技能脚本目录。 */
     try {
-      const pth = readdirSync(pyDir).find((n) => /^python\d+\._pth$/i.test(n));
-      if (pth) { let t = readFileSync(join(pyDir, pth), 'utf8'); if (!/^\s*import site\s*$/m.test(t)) t += '\nimport site\n'; if (t.indexOf('Lib\\site-packages') < 0) t += 'Lib\\site-packages\n'; writeFileSync(join(pyDir, pth), t, 'utf8'); }
-    } catch { /* pip 安装时仍会尝试标准目录 */ }
-    try {
-      const pr = await fetch('https://pypi.org/pypi/pip/json', { headers: { 'user-agent': 'my-workbench/' + PLUGIN_VERSION }, signal: AbortSignal.timeout(30000) });
-      if (!pr.ok) throw new Error('pypi HTTP ' + pr.status);
-      const pj = await pr.json(); const wf = (pj.urls || []).find((x) => /\.whl$/.test(x.filename) && /py3-none-any/.test(x.filename));
-      if (!wf) throw new Error('未找到 pip wheel');
-      const wl = join(pyDir, 'pip-wheel.whl'); writeFileSync(wl, await clean(wf.url));
-      const sp = join(pyDir, 'Lib', 'site-packages'); mkdirSync(sp, { recursive: true });
-      execFileSync('tar.exe', ['-xf', wl, '-C', sp], { stdio: 'ignore', timeout: 120000 });
-      try { rmSync(wl, { force: true }); } catch { /* 忽略 */ }
-    } catch (e) { return { ok: false, reason: 'pip 安装包准备失败：' + String((e && e.message) || e).slice(0, 120) }; }
+      const pth = readdirSync(pyDir).find((n) => /^python\d+._pth$/i.test(n));
+      if (pth) {
+        let t = readFileSync(join(pyDir, pth), 'utf8');
+        if (!/^\s*import site\s*$/m.test(t)) t += '\nimport site\n';
+        if (t.indexOf('Lib\\site-packages') < 0) t += 'Lib\\site-packages\n';
+        const abs1 = join(rootDir, 'pylibs'), abs2 = join(WB_PLUGIN_DIR, 'assets', 'skills', 'junior-math-score-diagnosis', 'scripts');
+        for (const ap of [abs1, abs2]) if (t.indexOf(ap) < 0) t += ap + '\n';
+        writeFileSync(join(pyDir, pth), t, 'utf8');
+      }
+    } catch { /* pip/探测仍会尝试 */ }
     let pipOk = false; try { execFileSync(pyExe, ['-m', 'pip', '--version'], { cwd: pyDir, stdio: 'ignore', timeout: 20000 }); pipOk = true; } catch { pipOk = false; }
+    if (!pipOk) {
+      /* Python 本体已经下载但上次 pip wheel 下载失败时会走这里；不能因为 exe 存在就直接返回，不然永远缺 pip。
+         官方 JSON 取不到时换清华镜像；wheel 强制从 files.pythonhosted.org 下载失败时换清华同路径镜像。 */
+      let pipErr = '';
+      const asp = ['https://pypi.org/pypi/pip/json', 'https://pypi.tuna.tsinghua.edu.cn/pypi/pip/json'];
+      const sp = join(pyDir, 'Lib', 'site-packages'); mkdirSync(sp, { recursive: true });
+      for (const ApiUrl of asp) {
+        if (pipOk) break;
+        try {
+          const pr = await fetch(ApiUrl, { headers: { 'user-agent': 'my-workbench/' + PLUGIN_VERSION }, signal: AbortSignal.timeout(30000) });
+          if (!pr.ok) throw new Error('pypi HTTP ' + pr.status);
+          const pj = await pr.json(); const wf = (pj.urls || []).find((x) => /\.whl$/.test(x.filename) && /py3-none-any/.test(x.filename));
+          if (!wf) throw new Error('未找到 pip wheel');
+          const wurls = [wf.url];
+          try { const u = new URL(wf.url); if (/pythonhosted\.org$/i.test(u.hostname)) wurls.push('https://pypi.tuna.tsinghua.edu.cn' + u.pathname); } catch { /* 忽略 */ }
+          let werr = '';
+          for (const wu of wurls) {
+            try {
+              const wl = join(pyDir, 'pip-wheel.whl'); writeFileSync(wl, await clean(wu));
+              try { execFileSync('tar.exe', ['-xf', wl, '-C', sp], { stdio: 'ignore', timeout: 120000 }); }
+              catch {
+                const wz = wl + '.zip';
+                try { copyFileSync(wl, wz); execFileSync('powershell.exe', ['-NoProfile', '-Command', "Expand-Archive -LiteralPath '" + wz.replace(/'/g, "''") + "' -DestinationPath '" + sp.replace(/'/g, "''") + "' -Force"], { stdio: 'ignore', timeout: 180000 }); }
+                finally { try { rmSync(wz, { force: true }); } catch { /* 忽略 */ } }
+              }
+              try { rmSync(wl, { force: true }); } catch { /* 忽略 */ }
+              werr = ''; break;
+            } catch (e2) { werr = String((e2 && e2.message) || e2).slice(0, 120); }
+          }
+          if (werr) throw new Error(werr);
+        } catch (e) { pipErr = String((e && e.message) || e).slice(0, 160); }
+        try { execFileSync(pyExe, ['-m', 'pip', '--version'], { cwd: pyDir, stdio: 'ignore', timeout: 20000 }); pipOk = true; } catch { pipOk = false; }
+      }
+      if (!pipOk) return { ok: false, reason: 'pip 安装包准备失败：' + (pipErr || '未知原因') };
+    }
     if (!pipOk) return { ok: false, reason: 'Python 已下载，但 pip 不可用' };
-    try { rmSync(zf, { force: true }); } catch { /* 忽略 */ }
     return { ok: true, python: pyExe };
   } catch (e) { return { ok: false, reason: String((e && e.message) || e).slice(0, 200) }; }
 }
@@ -3568,6 +3639,17 @@ async function wbRunBootstrapInner(rootDir) {
     WB_RUNTIME.probed = true;
     let missing = probe.missing.slice();
     if (missing.length) {
+      WB_RUNTIME.python = probe.python || WB_RUNTIME.python;
+      /* 关键：便携 Python 已解压但没 pip 时，Python 本身仍可运行、probe.ok=true，旧流程不会进入「安装 Python」，
+         于是所有依赖安装都报 No module named pip。这里在真正安装依赖前检查并自修 pip。 */
+      const hasPip = await wbPythonPipReady(probe.python, rootDir);
+      if (!hasPip) {
+        WB_RUNTIME.phase = '修复 Python pip'; WB_RUNTIME.message = '检测到当前 Python 缺少 pip，正在自动补齐 pip 后继续安装依赖…'; wbRuntimeSave(rootDir);
+        const ppr = await wbEnsurePortablePython(rootDir);
+        if (!ppr.ok) WB_RUNTIME.error = (WB_RUNTIME.error ? WB_RUNTIME.error + '；' : '') + '补齐 pip 失败：' + String(ppr.reason || '未知原因');
+        probe = await wbRuntimeProbe(rootDir, modules);
+        if (probe.ok) { WB_RUNTIME.python = probe.python || WB_RUNTIME.python; missing = probe.missing.slice(); WB_RUNTIME.missing = missing.slice(); }
+      }
       const target = join(rootDir, 'pylibs');
       WB_RUNTIME.target = target;
       try { mkdirSync(target, { recursive: true }); } catch { /* 下面安装会报具体原因 */ }
@@ -3641,7 +3723,7 @@ async function wbEnsureCoreAnalysisReady(rootDir) {
 function runPy(args, cwd, env) {
   for (const bin of pythonCandidates()) {
     try {
-      const out = execFileSync(bin, args, {
+      const out = execFileSync(bin, wbPyScriptArgs(args, cwd), {
         cwd, stdio: ['ignore', 'pipe', 'pipe'], timeout: 280000, encoding: 'utf8',
         env: (function () {
           const base = process.env;
@@ -4922,7 +5004,7 @@ export function apply(ctx) {
           if (ocr && Array.isArray(ocr.words) && ocr.words.length) {
             const rows = ocrTableRowsFromWords(ocr);
             if (rows && rows.length >= 2) { json(res, 200, { ok: true, rows, kind: 'ocr', engine: ocr.engine || '' }); return; }
-            json(res, 200, { ok: false, reason: '图片识别出了文字，但没有还原出课表：请确认图片包含“周一…周五”、节次时间和课程格子，并尽量截图更清晰完整。' }); return;
+            json(res, 200, { ok: false, reason: '图片识别出了文字，但没有还原出课表：已找到课表文字，但需要至少 2 行「时间段」（如 8.00-8.45 或 08:00-08:45）和星期表头。请确认图片包含周几、节次时间和课程格子，或直接在识别结果框里补时间。' }); return;
           }
           json(res, 200, { ok: false, reason: '图片识别失败：当前电脑的 Windows 中文 OCR 不可用。请安装系统中文语言包，或改用 Excel/CSV 文件导入。' }); return;
         }
@@ -11123,5 +11205,5 @@ open(sys.argv[2], 'w', encoding='utf-8').write(json.dumps(out, ensure_ascii=Fals
   log('已加载 ' + JSON.stringify(done));
 }
 
-export { readData, writeData, inject, name, classToken, sameClass, classDisplayName, wbVersionParts, wbCompareVersions, ocrTableRowsFromWords, winOCRImage, ocrImage, wbExtractVariantJson, wbFilterVariantItems, wbVariantItemValid, wbVariantDirectPrompt, wbVariantImagesForUnits, wbDirectVariantPart, wbStreamVariantText, wbVariantDirectRoute, ensureAnalysisCropsForRetry, wbEnsureLessonTemplate, ensureBundledSkills, wbStartBootstrap, wbEnsureRuntimeReady, wbRuntimeView, wbRuntimeProbe, wbRuntimePipInstall, wbAsyncPyEnv, findPylibs, wbSpawnAsync, launchVariants, ensureVariants, wbRepairAnswerSheetDirs, wbEnsureAnswerSheetsRepaired, wbRepairAllAnswerSheets, wbDeleteBankCardFiles, wbCanonicalClassName, wbNormalizeAllClassNames, wbGradeFullFromText, wbResolveUserGrade };
+export { readData, writeData, inject, name, classToken, sameClass, classDisplayName, wbVersionParts, wbCompareVersions, ocrTableRowsFromWords, winOCRImage, ocrImage, wbExtractVariantJson, wbFilterVariantItems, wbVariantItemValid, wbVariantDirectPrompt, wbVariantImagesForUnits, wbDirectVariantPart, wbStreamVariantText, wbVariantDirectRoute, ensureAnalysisCropsForRetry, wbEnsureLessonTemplate, ensureBundledSkills, wbStartBootstrap, wbEnsureRuntimeReady, wbRuntimeView, wbRuntimeProbe, wbRuntimePipInstall, wbEnsurePortablePython, wbPyScriptArgs, wbAsyncPyEnv, findPylibs, wbSpawnAsync, launchVariants, ensureVariants, wbRepairAnswerSheetDirs, wbEnsureAnswerSheetsRepaired, wbRepairAllAnswerSheets, wbDeleteBankCardFiles, wbCanonicalClassName, wbNormalizeAllClassNames, wbGradeFullFromText, wbResolveUserGrade };
 export default { apply, inject, name };
